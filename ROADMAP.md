@@ -39,11 +39,11 @@
 
 Goal: repo is ready for contributors.
 
-- [ ] Cargo workspace: `termly-core` (SSH, vault, policy), `termly-mcp`, `termly-app` (Tauri)
-- [ ] React + Vite frontend wired to Tauri commands
+- [x] Cargo workspace: `termly-core` (SSH, vault, policy), `termly-mcp`, `termly-app` (Tauri)
+- [x] React + Vite frontend wired to Tauri commands
 - [ ] CI: build + test on Windows and macOS (GitHub Actions)
-- [ ] `README.md`, `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`
-- [ ] Lint/format: `clippy`, `rustfmt`, `eslint`, `prettier`
+- [x] `README.md`, `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`
+- [x] Lint/format: `clippy`, `rustfmt`, `eslint`, `prettier`
 
 ## Phase 1 — MCP gateway MVP (the core product)
 

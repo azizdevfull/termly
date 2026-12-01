@@ -1,0 +1,157 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+/// How much an AI agent may do on a host without asking the user.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionLevel {
+    /// Agent may only run read-only tools.
+    ReadOnly,
+    /// Every state-changing action needs user approval.
+    #[default]
+    Ask,
+    /// Safe actions run automatically; dangerous ones still need approval.
+    Auto,
+}
+
+/// How Termly authenticates to a host. Holds no secret material.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum AuthMethod {
+    /// Password stored in the vault under the host alias.
+    Password,
+    /// Private key file; its passphrase, if any, is stored in the vault.
+    PrivateKey { path: PathBuf },
+    /// System SSH agent (ssh-agent / Pageant).
+    Agent,
+}
+
+/// A server the user manages. Agents see only the alias, tags and status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Host {
+    pub alias: String,
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+    pub auth: AuthMethod,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub permission: PermissionLevel,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum HostError {
+    #[error("alias must not be empty")]
+    EmptyAlias,
+    #[error("alias {0:?} may only contain letters, digits, '-', '_' and '.'")]
+    InvalidAlias(String),
+    #[error("address must not be empty")]
+    EmptyAddress,
+    #[error("port must not be 0")]
+    ZeroPort,
+    #[error("user must not be empty")]
+    EmptyUser,
+}
+
+impl Host {
+    pub const DEFAULT_PORT: u16 = 22;
+
+    /// Checks fields that would make the host unusable or unsafe to expose.
+    pub fn validate(&self) -> Result<(), HostError> {
+        if self.alias.is_empty() {
+            return Err(HostError::EmptyAlias);
+        }
+        let alias_ok = self
+            .alias
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        if !alias_ok {
+            return Err(HostError::InvalidAlias(self.alias.clone()));
+        }
+        if self.address.trim().is_empty() {
+            return Err(HostError::EmptyAddress);
+        }
+        if self.port == 0 {
+            return Err(HostError::ZeroPort);
+        }
+        if self.user.trim().is_empty() {
+            return Err(HostError::EmptyUser);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host() -> Host {
+        Host {
+            alias: "prod-api".into(),
+            address: "203.0.113.10".into(),
+            port: Host::DEFAULT_PORT,
+            user: "deploy".into(),
+            auth: AuthMethod::Agent,
+            tags: vec!["prod".into()],
+            permission: PermissionLevel::default(),
+        }
+    }
+
+    #[test]
+    fn valid_host_passes() {
+        assert_eq!(host().validate(), Ok(()));
+    }
+
+    #[test]
+    fn default_permission_is_ask() {
+        assert_eq!(PermissionLevel::default(), PermissionLevel::Ask);
+    }
+
+    #[test]
+    fn rejects_bad_fields() {
+        let cases = [
+            (
+                Host {
+                    alias: String::new(),
+                    ..host()
+                },
+                HostError::EmptyAlias,
+            ),
+            (
+                Host {
+                    alias: "prod api".into(),
+                    ..host()
+                },
+                HostError::InvalidAlias("prod api".into()),
+            ),
+            (
+                Host {
+                    address: " ".into(),
+                    ..host()
+                },
+                HostError::EmptyAddress,
+            ),
+            (Host { port: 0, ..host() }, HostError::ZeroPort),
+            (
+                Host {
+                    user: String::new(),
+                    ..host()
+                },
+                HostError::EmptyUser,
+            ),
+        ];
+        for (h, expected) in cases {
+            assert_eq!(h.validate(), Err(expected));
+        }
+    }
+
+    #[test]
+    fn missing_permission_deserializes_to_ask() {
+        let json = r#"{"alias":"a","address":"h","port":22,"user":"u","auth":{"kind":"agent"}}"#;
+        let h: Host = serde_json::from_str(json).unwrap();
+        assert_eq!(h.permission, PermissionLevel::Ask);
+        assert!(h.tags.is_empty());
+    }
+}

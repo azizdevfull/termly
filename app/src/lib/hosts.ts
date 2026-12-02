@@ -81,6 +81,8 @@ export interface TestInput {
   password?: string;
   passphrase?: string;
   acceptFingerprint?: string;
+  /** The accepted key replaces a changed one. */
+  replaceKey?: boolean;
   jump?: string | null;
 }
 

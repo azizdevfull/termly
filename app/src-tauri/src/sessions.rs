@@ -36,6 +36,9 @@ pub struct OpenInput {
     cols: u32,
     rows: u32,
     accept_fingerprint: Option<String>,
+    /// The approved key replaces a changed one (`host-key-changed`).
+    #[serde(default)]
+    replace_key: bool,
 }
 
 #[derive(Serialize)]
@@ -74,7 +77,7 @@ pub async fn session_open(
         (&host.address, host.port, &host.user),
         host.auth.clone(),
         (None, None),
-        input.accept_fingerprint,
+        (input.accept_fingerprint, input.replace_key),
         host.jump.as_deref(),
     )
     .map_err(fail)?;

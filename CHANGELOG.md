@@ -14,6 +14,10 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 
 - **What's new.** Every version's changes on one page. Click the version in the status bar, or search "What's new" in the command palette (`Ctrl+K`).
 
+### Fixed
+
+- **Server key has changed.** The warning now has a way forward when a server was reinstalled: "The server was reinstalled…" → "Replace key and connect" records the new key after a second confirmation. Termly keeps it in its own file and never edits ~/.ssh/known_hosts. The Retry button, which could only fail again, is gone from this warning.
+
 ## 0.7.0 — 2026-12-02
 
 ### New

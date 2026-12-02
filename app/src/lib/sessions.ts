@@ -16,6 +16,8 @@ export async function openSession(opts: {
   cols: number;
   rows: number;
   acceptFingerprint?: string;
+  /** The accepted key replaces a changed one. */
+  replaceKey?: boolean;
   onData: (bytes: Uint8Array) => void;
   onStatus: (status: SessionStatus) => void;
 }): Promise<Opened> {
@@ -30,6 +32,7 @@ export async function openSession(opts: {
         cols: opts.cols,
         rows: opts.rows,
         acceptFingerprint: opts.acceptFingerprint,
+        replaceKey: opts.replaceKey ?? false,
       },
       onData,
       onStatus,

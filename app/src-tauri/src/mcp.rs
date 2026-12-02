@@ -100,7 +100,7 @@ impl AppBackend {
                 (&host.address, host.port, &host.user),
                 host.auth.clone(),
                 (None, None),
-                None,
+                (None, false),
                 host.jump.as_deref(),
             )?;
             (req, host.alias)

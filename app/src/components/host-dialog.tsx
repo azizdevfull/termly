@@ -235,7 +235,7 @@ function HostForm({ editing }: { editing: Host | null }) {
   const canTest =
     form.address.trim() && form.user.trim() && portValid && !needsPassword;
 
-  async function runTest(acceptFingerprint?: string) {
+  async function runTest(acceptFingerprint?: string, replaceKey?: boolean) {
     if (!canTest || test.state === "busy") return;
     setTest({ state: "busy" });
     try {
@@ -248,6 +248,7 @@ function HostForm({ editing }: { editing: Host | null }) {
         password: form.authKind === "password" ? password : undefined,
         passphrase: form.authKind === "private-key" ? passphrase : undefined,
         acceptFingerprint,
+        replaceKey,
         jump: form.jump === "none" ? null : form.jump,
       });
       setTest({ state: "done", outcome });
@@ -496,7 +497,10 @@ function HostForm({ editing }: { editing: Host | null }) {
             />
           </Field>
         </div>
-        <TestResult test={test} onTrust={(fp) => void runTest(fp)} />
+        <TestResult
+          test={test}
+          onTrust={(fp, replace) => void runTest(fp, replace)}
+        />
       </form>
 
       <DialogFooter className="justify-between">

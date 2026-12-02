@@ -3,7 +3,9 @@
 //!
 //! Host keys are checked against the user's `~/.ssh/known_hosts` first, then
 //! Termly's own file. An unknown key is never trusted silently: the caller
-//! gets its fingerprint and must pass it back as `accept_fingerprint`.
+//! gets its fingerprint and must pass it back as `accept_fingerprint`. A key
+//! that conflicts with a recorded one is only taken with `replace_key` as well,
+//! after the user saw the warning; the user's own file is never edited.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -46,6 +48,9 @@ pub struct ConnectRequest {
     pub fallback_key_dirs: Option<FallbackKeyDirs>,
     /// Fingerprint the user approved after an `unknown-host-key` outcome.
     pub accept_fingerprint: Option<String>,
+    /// The approved key replaces a different one on record (server
+    /// reinstalled). Without it a changed key is never accepted.
+    pub replace_key: bool,
     /// Connect through this host first (`ProxyJump`); it may have its own jump.
     pub jump: Option<Box<ConnectRequest>>,
 }
@@ -113,6 +118,7 @@ pub struct Verifier {
     port: u16,
     known: Arc<KnownHosts>,
     accept_fingerprint: Option<String>,
+    replace_key: bool,
     verdict: Arc<Mutex<Option<KeyVerdict>>>,
 }
 
@@ -120,7 +126,6 @@ fn fingerprint(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
 
-/// `Ok(Some(true))` match, `Ok(Some(false))` changed, `Ok(None)` not recorded.
 /// Whether `name` matches one known_hosts host pattern: plain, wildcard
 /// (`*`, `?`) or hashed (`|1|salt|hash`).
 fn pattern_matches(name: &str, pattern: &str) -> bool {
@@ -169,55 +174,97 @@ fn hosts_match(name: &str, field: &str) -> bool {
     matched
 }
 
-/// Looks the server up in a known_hosts file: `Some(true)` trusted,
-/// `Some(false)` a different key or a revoked one is on record, `None` not
-/// listed. Lines that cannot be parsed are skipped, as OpenSSH does.
-fn lookup(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<Option<bool>, String> {
+/// What a known_hosts file says about a server key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Record {
+    /// The key is on record.
+    Match,
+    /// Another key of the same type is on record.
+    Conflict,
+    /// The key is marked `@revoked`.
+    Revoked,
+}
+
+/// The name known_hosts lines use for `host:port`.
+fn entry_name(host: &str, port: u16) -> String {
+    let host = host.to_ascii_lowercase();
+    if port == 22 {
+        host
+    } else {
+        format!("[{host}]:{port}")
+    }
+}
+
+/// One parsed known_hosts line about `name`: its marker and key.
+fn entry<'a>(line: &'a str, name: &str) -> Option<(Option<&'a str>, PublicKey)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let mut fields = line.split_whitespace();
+    let mut first = fields.next();
+    let marker = first.filter(|f| f.starts_with('@'));
+    if marker.is_some() {
+        first = fields.next();
+    }
+    let (Some(hosts), Some(_), Some(blob)) = (first, fields.next(), fields.next()) else {
+        return None;
+    };
+    if !hosts_match(name, hosts) {
+        return None;
+    }
+    let key = keys::parse_public_key_base64(blob).ok()?;
+    Some((marker, key))
+}
+
+/// Looks the server up in a known_hosts file; `None` when it is not listed.
+/// Lines that cannot be parsed are skipped, as OpenSSH does.
+fn lookup(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<Option<Record>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("could not read {}: {e}", path.display())),
     };
-    let host = host.to_ascii_lowercase();
-    let name = if port == 22 {
-        host
-    } else {
-        format!("[{host}]:{port}")
-    };
-    let mut verdict = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut fields = line.split_whitespace();
-        let mut first = fields.next();
-        let marker = first.filter(|f| f.starts_with('@'));
-        if marker.is_some() {
-            first = fields.next();
-        }
-        let (Some(hosts), Some(_), Some(blob)) = (first, fields.next(), fields.next()) else {
-            continue;
-        };
-        if !hosts_match(&name, hosts) {
-            continue;
-        }
-        let Ok(recorded) = keys::parse_public_key_base64(blob) else {
-            continue;
-        };
+    let name = entry_name(host, port);
+    let mut found = None;
+    for (marker, recorded) in text.lines().filter_map(|l| entry(l, &name)) {
         match marker {
             None => {}
-            Some("@revoked") if recorded == *key => return Ok(Some(false)),
+            Some("@revoked") if recorded == *key => return Ok(Some(Record::Revoked)),
             Some(_) => continue,
         }
         if recorded == *key {
-            return Ok(Some(true));
-        }
-        if recorded.algorithm() == key.algorithm() {
-            verdict = Some(false);
+            found = Some(Record::Match);
+        } else if recorded.algorithm() == key.algorithm() && found.is_none() {
+            found = Some(Record::Conflict);
         }
     }
-    Ok(verdict)
+    Ok(found)
+}
+
+/// Drops the lines of Termly's own file that conflict with `key`, so the
+/// newly approved key is the only one of its type left there.
+fn forget_conflicts(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+    };
+    let name = entry_name(host, port);
+    let kept: String = text
+        .split_inclusive('\n')
+        .filter(|line| {
+            !matches!(entry(line, &name), Some((None, recorded))
+                if recorded.algorithm() == key.algorithm() && recorded != *key)
+        })
+        .collect();
+    if kept.len() == text.len() {
+        return Ok(());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, kept)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .map_err(|e| format!("could not update {}: {e}", path.display()))
 }
 
 impl Verifier {
@@ -229,34 +276,42 @@ impl Verifier {
             .user_file
             .iter()
             .chain(std::iter::once(&self.known.termly_file));
+        let mut records = Vec::new();
         for file in files {
-            match lookup(file, &self.host, self.port, key)? {
-                Some(true) => return Ok(KeyVerdict::Trusted),
-                Some(false) => {
-                    return Ok(KeyVerdict::Changed {
-                        fingerprint: fp,
-                        algorithm,
-                    });
-                }
-                None => {}
-            }
+            records.extend(lookup(file, &self.host, self.port, key)?);
         }
-        if self.accept_fingerprint.as_deref() == Some(fp.as_str()) {
-            if let Some(dir) = self.known.termly_file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-            keys::known_hosts::learn_known_hosts_path(
-                &self.host,
-                self.port,
-                key,
-                &self.known.termly_file,
-            )
-            .map_err(|e| format!("could not save host key: {e}"))?;
+        let changed = || KeyVerdict::Changed {
+            fingerprint: fp.clone(),
+            algorithm: algorithm.clone(),
+        };
+        // Like OpenSSH: revoked always loses, any matching line trusts.
+        if records.contains(&Record::Revoked) {
+            return Ok(changed());
+        }
+        if records.contains(&Record::Match) {
             return Ok(KeyVerdict::Trusted);
         }
-        Ok(KeyVerdict::Unknown {
-            fingerprint: fp,
-            algorithm,
+        let conflict = records.contains(&Record::Conflict);
+        let approved = self.accept_fingerprint.as_deref() == Some(fp.as_str());
+        if approved && (!conflict || self.replace_key) {
+            let file = &self.known.termly_file;
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            if conflict {
+                forget_conflicts(file, &self.host, self.port, key)?;
+            }
+            keys::known_hosts::learn_known_hosts_path(&self.host, self.port, key, file)
+                .map_err(|e| format!("could not save host key: {e}"))?;
+            return Ok(KeyVerdict::Trusted);
+        }
+        Ok(if conflict {
+            changed()
+        } else {
+            KeyVerdict::Unknown {
+                fingerprint: fp,
+                algorithm,
+            }
         })
     }
 }
@@ -420,6 +475,7 @@ async fn connect_inner(req: ConnectRequest, interactive: bool) -> Result<Connect
         port: req.port,
         known: req.known,
         accept_fingerprint: req.accept_fingerprint,
+        replace_key: req.replace_key,
         verdict: verdict.clone(),
     };
     let config = Arc::new(if interactive {
@@ -806,6 +862,7 @@ mod tests {
                 termly_file: dir.join("termly").join("known_hosts"),
             }),
             accept_fingerprint: accept,
+            replace_key: false,
             verdict: Arc::default(),
         }
     }
@@ -896,6 +953,55 @@ mod tests {
     }
 
     #[test]
+    fn replaced_key_is_trusted_without_touching_the_user_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = format!("example.com ssh-ed25519 {KEY_A}\n");
+        let mut v = verifier(dir.path(), Some(&line), Some(fingerprint(&key(KEY_B))));
+        v.replace_key = true;
+        assert_eq!(v.decide(&key(KEY_B)), Ok(KeyVerdict::Trusted));
+        let user = std::fs::read_to_string(dir.path().join("user_known_hosts")).unwrap();
+        assert_eq!(user, line);
+
+        // Next time the new key is trusted on its own, the old one is not.
+        let again = verifier(dir.path(), None, None);
+        assert_eq!(again.decide(&key(KEY_B)), Ok(KeyVerdict::Trusted));
+    }
+
+    #[test]
+    fn replacing_drops_the_old_key_from_termly_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let termly = dir.path().join("termly").join("known_hosts");
+        std::fs::create_dir_all(termly.parent().unwrap()).unwrap();
+        let other = format!("other.org ssh-ed25519 {KEY_A}\n");
+        std::fs::write(&termly, format!("example.com ssh-ed25519 {KEY_A}\n{other}")).unwrap();
+
+        let mut v = verifier(dir.path(), None, Some(fingerprint(&key(KEY_B))));
+        v.replace_key = true;
+        assert_eq!(v.decide(&key(KEY_B)), Ok(KeyVerdict::Trusted));
+        let text = std::fs::read_to_string(&termly).unwrap();
+        assert!(text.starts_with(&other), "{text}");
+        assert!(!text.contains(&format!("example.com ssh-ed25519 {KEY_A}")));
+
+        let old = verifier(dir.path(), None, None);
+        assert!(matches!(
+            old.decide(&key(KEY_A)),
+            Ok(KeyVerdict::Changed { .. })
+        ));
+    }
+
+    #[test]
+    fn revoked_key_is_never_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = format!("@revoked * ssh-ed25519 {KEY_A}\n");
+        let mut v = verifier(dir.path(), Some(&lines), Some(fingerprint(&key(KEY_A))));
+        v.replace_key = true;
+        assert!(matches!(
+            v.decide(&key(KEY_A)),
+            Ok(KeyVerdict::Changed { .. })
+        ));
+    }
+
+    #[test]
     fn accepted_fingerprint_is_learned_into_termly_file_only() {
         let dir = tempfile::tempdir().unwrap();
         let fp = fingerprint(&key(KEY_A));
@@ -947,6 +1053,7 @@ mod live {
             key_dirs: vec![],
             fallback_key_dirs: None,
             accept_fingerprint: accept,
+            replace_key: false,
             jump: None,
         }
     }
@@ -1169,6 +1276,7 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             key_dirs: vec![],
             fallback_key_dirs: None,
             accept_fingerprint: accept,
+            replace_key: false,
             jump: None,
         }
     }

@@ -58,7 +58,10 @@ export function TerminalView({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
-  const acceptRef = useRef<string | undefined>(undefined);
+  /** Key the user approved for the next attempt, and whether it replaces one. */
+  const acceptRef = useRef<{ fingerprint: string; replace: boolean }>(
+    undefined,
+  );
   /** Consecutive automatic retries since the connection dropped. */
   const retryRef = useRef(0);
   const settings = useTerminalSettings();
@@ -180,7 +183,7 @@ export function TerminalView({
     let disposed = false;
     let ended = false;
     let opened: string | null = null;
-    const acceptFingerprint = acceptRef.current;
+    const approval = acceptRef.current;
     acceptRef.current = undefined;
 
     const retryLater = () => {
@@ -198,7 +201,8 @@ export function TerminalView({
       hostId,
       cols: term.cols,
       rows: term.rows,
-      acceptFingerprint,
+      acceptFingerprint: approval?.fingerprint,
+      replaceKey: approval?.replace,
       onData: (bytes) => term.write(bytes),
       onStatus: (s) => {
         ended = true;
@@ -269,8 +273,8 @@ export function TerminalView({
     };
   }, [waiting]);
 
-  const reconnect = (acceptFingerprint?: string) => {
-    acceptRef.current = acceptFingerprint;
+  const reconnect = (fingerprint?: string, replace = false) => {
+    acceptRef.current = fingerprint ? { fingerprint, replace } : undefined;
     retryRef.current = 0;
     termRef.current?.write("\r\n");
     setPhase({ state: "connecting" });
@@ -331,17 +335,19 @@ export function TerminalView({
             <p className="text-sm font-semibold">Could not open {title}</p>
             <TestResult
               test={{ state: "done", outcome: phase.failure }}
-              onTrust={(fp) => reconnect(fp)}
+              onTrust={(fp, replace) => reconnect(fp, replace)}
             />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={editHost}>
                 <Pencil /> Edit host
               </Button>
-              {phase.failure.status !== "unknown-host-key" && (
-                <Button size="sm" onClick={() => reconnect()}>
-                  <RotateCw /> Retry
-                </Button>
-              )}
+              {/* Retrying gives the same answer until the key is trusted. */}
+              {phase.failure.status !== "unknown-host-key" &&
+                phase.failure.status !== "host-key-changed" && (
+                  <Button size="sm" onClick={() => reconnect()}>
+                    <RotateCw /> Retry
+                  </Button>
+                )}
             </div>
           </div>
         </div>

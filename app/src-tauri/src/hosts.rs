@@ -222,6 +222,9 @@ pub struct TestInput {
     passphrase: Option<String>,
     /// Fingerprint the user approved after a previous `unknown-host-key`.
     accept_fingerprint: Option<String>,
+    /// The approved key replaces a changed one (`host-key-changed`).
+    #[serde(default)]
+    replace_key: bool,
     #[serde(default)]
     jump: Option<String>,
 }
@@ -229,6 +232,10 @@ pub struct TestInput {
 /// Builds a connect request; typed secrets win over stored ones.
 /// Password and passphrase typed in the host dialog, used before stored ones.
 pub type Typed = (Option<String>, Option<String>);
+
+/// A server key fingerprint the user approved, and whether it replaces a
+/// different key on record.
+pub type Approval = (Option<String>, bool);
 
 /// Most jump hosts in a chain (`a` via `b` via `c` …).
 const MAX_JUMPS: usize = 4;
@@ -261,10 +268,11 @@ pub fn connect_request(
     target: (&str, u16, &str),
     auth: AuthMethod,
     typed: Typed,
-    accept_fingerprint: Option<String>,
+    approval: Approval,
     jump: Option<&str>,
 ) -> CmdResult<ConnectRequest> {
     let (typed_password, typed_passphrase) = typed;
+    let (accept_fingerprint, replace_key) = approval;
     let mut via = None;
     if let Some(first) = jump {
         // Build from the far end: the last hop connects directly.
@@ -275,7 +283,7 @@ pub fn connect_request(
                 (&hop.address, hop.port, &hop.user),
                 hop.auth.clone(),
                 (None, None),
-                accept_fingerprint.clone(),
+                (accept_fingerprint.clone(), replace_key),
                 None,
             )
             .map_err(|e| format!("jump host {}: {e}", hop.alias))?;
@@ -309,6 +317,7 @@ pub fn connect_request(
         key_dirs: state.home.iter().map(|h| h.join(".ssh")).collect(),
         fallback_key_dirs: Some(Box::new(crate::wsl::ssh_dirs)),
         accept_fingerprint,
+        replace_key,
         jump: via,
     })
 }
@@ -321,7 +330,7 @@ pub async fn host_test(state: State<'_, AppState>, input: TestInput) -> CmdResul
         (&input.address, input.port, &input.user),
         input.auth,
         (input.password, input.passphrase),
-        input.accept_fingerprint,
+        (input.accept_fingerprint, input.replace_key),
         input.jump.as_deref().filter(|j| !j.is_empty()),
     )?;
     Ok(ssh::test_connection(req).await)

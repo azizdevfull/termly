@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   CheckCircle2,
   KeyRound,
@@ -19,7 +20,8 @@ export function TestResult({
   onTrust,
 }: {
   test: TestState;
-  onTrust: (fingerprint: string) => void;
+  /** `replace`: the key replaces a changed one the user chose to drop. */
+  onTrust: (fingerprint: string, replace?: boolean) => void;
 }) {
   if (test.state === "idle") return null;
   if (test.state === "busy")
@@ -76,27 +78,7 @@ export function TestResult({
         </div>
       );
     case "host-key-changed":
-      return (
-        <div className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[13px]">
-          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-          <div className="min-w-0">
-            <p className="font-medium text-destructive">
-              {o.via
-                ? `Key of jump host ${o.via} has changed`
-                : "Server key has changed"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              The server presents a different key than the one recorded. This
-              can mean someone is intercepting the connection. Termly will not
-              connect. If the server was reinstalled, remove its old entry from
-              known_hosts.
-            </p>
-            <p className="mt-1.5 font-mono text-[11px] break-all text-muted-foreground">
-              {o.algorithm} {o.fingerprint}
-            </p>
-          </div>
-        </div>
-      );
+      return <KeyChanged outcome={o} onTrust={onTrust} />;
     case "auth-failed":
       return (
         <div className="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px]">
@@ -128,4 +110,74 @@ export function TestResult({
         </div>
       );
   }
+}
+
+function KeyChanged({
+  outcome: o,
+  onTrust,
+}: {
+  outcome: Extract<TestOutcome, { status: "host-key-changed" }>;
+  onTrust: (fingerprint: string, replace?: boolean) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-[13px]">
+      <div className="flex items-start gap-2.5">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-destructive">
+            {o.via
+              ? `Key of jump host ${o.via} has changed`
+              : "Server key has changed"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            The server presents a different key than the one recorded. This can
+            mean someone is intercepting the connection, so Termly did not
+            connect. It is expected only after the server was reinstalled or its
+            SSH keys were regenerated.
+          </p>
+          <p className="mt-1.5 rounded bg-background/60 px-2 py-1 font-mono text-[11px] break-all">
+            {o.algorithm} {o.fingerprint}
+          </p>
+        </div>
+      </div>
+      {confirming ? (
+        <div className="mt-2.5 space-y-2 border-t border-destructive/30 pt-2.5">
+          <p className="text-xs">
+            Replace the key only if you know why it changed. If you can, compare
+            the fingerprint above with the server&apos;s own (
+            <span className="font-mono">ssh-keygen -lf</span> on its host key).
+            Termly records the new key in its own file; your ~/.ssh/known_hosts
+            is not changed.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => onTrust(o.fingerprint, true)}
+            >
+              Replace key and connect
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex justify-end">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirming(true)}
+          >
+            The server was reinstalled…
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }

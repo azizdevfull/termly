@@ -1,0 +1,2 @@
+- Automatic updates: Termly checks GitHub Releases and installs new versions in one click
+- Check for updates manually by clicking the version in the status bar

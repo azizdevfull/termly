@@ -51,3 +51,15 @@ cd app && npm run lint && npm run format:check && npm run build
 ## License
 
 [Apache-2.0](LICENSE)
+
+## Releasing
+
+Installed apps update themselves from GitHub Releases (signed with the key in
+the `TAURI_SIGNING_PRIVATE_KEY` secret).
+
+```sh
+node scripts/bump-version.mjs 0.2.0   # sets app + Cargo versions
+# edit app/release-notes.md (shown in the update prompt)
+git commit -am "Release 0.2.0"
+git tag v0.2.0 && git push origin main v0.2.0
+```

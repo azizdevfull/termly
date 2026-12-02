@@ -1,28 +1,24 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
+import { Toaster } from "sonner";
 import { HostsPanel } from "@/components/hosts-panel";
 import { StatusBar } from "@/components/status-bar";
 import { TabBar } from "@/components/tab-bar";
 import { TitleBar } from "@/components/title-bar";
 import { TooltipProvider } from "@/components/ui/misc";
 import { useTheme } from "@/lib/theme";
+import { checkForUpdates } from "@/lib/updater";
+import { useAppVersion } from "@/lib/version";
 import { Welcome } from "@/views/welcome";
-
-interface AppInfo {
-  version: string;
-  mcp_server_name: string;
-}
 
 export function App() {
   const { theme, toggle } = useTheme();
-  const [info, setInfo] = useState<AppInfo | null>(null);
-  const [backendOnline, setBackendOnline] = useState(true);
+  const version = useAppVersion();
 
   useEffect(() => {
-    invoke<AppInfo>("app_info")
-      .then(setInfo)
-      .catch(() => setBackendOnline(false));
+    // Let the window settle before the first network call.
+    const t = window.setTimeout(() => void checkForUpdates(false), 4000);
+    return () => window.clearTimeout(t);
   }, []);
 
   return (
@@ -47,11 +43,15 @@ export function App() {
             </div>
           </Panel>
         </PanelGroup>
-        <StatusBar
-          version={info?.version ?? null}
-          backendOnline={backendOnline}
-        />
+        <StatusBar version={version} />
       </div>
+      <Toaster
+        theme={theme}
+        position="bottom-right"
+        richColors
+        closeButton
+        toastOptions={{ className: "font-sans" }}
+      />
     </TooltipProvider>
   );
 }

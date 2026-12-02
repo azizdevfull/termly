@@ -43,14 +43,32 @@ jobs:
         working-directory: app
         run: npm ci
 
+      # The updater shows these notes, so they come from one file in the repo.
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<NOTES_EOF'
+            cat app/release-notes.md
+            echo
+            echo 'Installers are not code-signed yet: Windows SmartScreen may warn ("More info" → "Run anyway"); on macOS run `xattr -cr /Applications/Termly.app` if it says the app is damaged.'
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs updater artifacts; latest.json is generated from these signatures.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: Termly v__VERSION__
-          releaseBody: Unsigned development build. See README for install notes.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}

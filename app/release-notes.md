@@ -1,1 +1,1 @@
-- Fixed "could not listen on 127.0.0.1:47821" on Windows: Termly now runs as a single instance (opening it again brings the existing window forward), waits for a closing copy to free the port, and if another program owns the port it switches to a free one and tells you to copy the agent setup again
+- The installer now tells Windows to refresh cached icons, so the new Termly logo shows in the taskbar and Start menu after an update

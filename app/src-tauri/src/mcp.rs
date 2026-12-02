@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -221,6 +221,8 @@ pub struct McpState {
     token: Arc<RwLock<String>>,
     running: tokio::sync::Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
+    /// Something the user should know, e.g. the port changed.
+    notice: Mutex<Option<String>>,
 }
 
 impl McpState {
@@ -240,6 +242,7 @@ impl McpState {
             config_path,
             running: tokio::sync::Mutex::default(),
             error: Mutex::default(),
+            notice: Mutex::default(),
         })
     }
 
@@ -255,15 +258,61 @@ impl McpState {
             return;
         }
         let port = lock(&self.config).port;
-        match termly_mcp::http::serve(self.gateway.clone(), port, self.token.clone()).await {
+        let serve = |port| termly_mcp::http::serve(self.gateway.clone(), port, self.token.clone());
+
+        // A copy that is just exiting (e.g. after an update) may still hold
+        // the port for a moment.
+        let mut result = serve(port).await;
+        for _ in 0..10 {
+            match &result {
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    result = serve(port).await;
+                }
+                _ => break,
+            }
+        }
+
+        let busy = matches!(&result, Err(e) if e.kind() == io::ErrorKind::AddrInUse);
+        if busy
+            && tokio::task::spawn_blocking(move || termly_mcp::bridge::is_termly(port))
+                .await
+                .unwrap_or(false)
+        {
+            *lock(&self.error) = Some(format!(
+                "another Termly is already serving agents on port {port}; close it and turn access on again"
+            ));
+            return;
+        }
+        let mut notice = None;
+        if busy {
+            // Another program owns the port: take a free one and remember it.
+            result = serve(0).await;
+            if let Ok(r) = &result {
+                let new_port = r.addr.port();
+                let config = {
+                    let mut c = lock(&self.config);
+                    c.port = new_port;
+                    c.clone()
+                };
+                if let Err(e) = self.save(&config) {
+                    notice = Some(e);
+                } else {
+                    notice = Some(format!(
+                        "Port {port} is used by another program, so Termly now uses {new_port}. \
+                         Copy the setup into your agents again."
+                    ));
+                }
+            }
+        }
+        match result {
             Ok(r) => {
                 *running = Some(r);
                 *lock(&self.error) = None;
+                *lock(&self.notice) = notice;
             }
             Err(e) => {
-                *lock(&self.error) = Some(format!(
-                    "could not listen on 127.0.0.1:{port}: {e}. Is another Termly running?"
-                ));
+                *lock(&self.error) = Some(format!("could not listen on 127.0.0.1:{port}: {e}"));
             }
         }
     }
@@ -303,6 +352,7 @@ impl McpState {
             url: format!("http://127.0.0.1:{}/mcp", running.unwrap_or(config.port)),
             token: config.token,
             error: lock(&self.error).clone(),
+            notice: lock(&self.notice).clone(),
             exe_path: std::env::current_exe()
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
@@ -318,6 +368,7 @@ pub struct McpStatus {
     url: String,
     token: String,
     error: Option<String>,
+    notice: Option<String>,
     /// For the Claude Desktop stdio bridge: `<exe> mcp`.
     exe_path: String,
 }

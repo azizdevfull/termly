@@ -10,7 +10,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -18,6 +18,8 @@ use crate::gateway::{Backend, Gateway};
 use crate::protocol;
 
 pub const SESSION_HEADER: &str = "mcp-session-id";
+/// Body of `GET /health`, so Termly can tell its own gateway from other programs.
+pub const HEALTH_BODY: &str = "termly-mcp";
 
 struct Shared<B> {
     gateway: Arc<Gateway<B>>,
@@ -169,6 +171,7 @@ pub async fn serve<B: Backend>(
                 .get(|| async { StatusCode::METHOD_NOT_ALLOWED })
                 .delete(delete_session::<B>),
         )
+        .route("/health", get(|| async { HEALTH_BODY }))
         .with_state(shared);
     let (shutdown, stopped) = oneshot::channel::<()>();
     tokio::spawn(async move {

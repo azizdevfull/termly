@@ -188,6 +188,12 @@ export function ConnectAgentDialog() {
               )}
             </div>
 
+            {status.notice && (
+              <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[13px]">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+                {status.notice}
+              </p>
+            )}
             {status.error && (
               <p className="flex items-start gap-2 text-[13px] text-destructive">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />

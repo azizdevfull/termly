@@ -8,6 +8,7 @@ export interface McpStatus {
   url: string;
   token: string;
   error: string | null;
+  notice: string | null;
   exePath: string;
 }
 

@@ -134,6 +134,23 @@ fn post(port: u16, token: &str, session: Option<&str>, body: &[u8]) -> io::Resul
     })
 }
 
+/// True when a Termly gateway answers on `port` (e.g. another running copy).
+pub fn is_termly(port: u16) -> bool {
+    let probe = || -> io::Result<bool> {
+        let addr = (Ipv4Addr::LOCALHOST, port).into();
+        let mut stream = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500))?;
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(1)))?;
+        write!(
+            stream,
+            "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw)?;
+        Ok(String::from_utf8_lossy(&raw).contains(crate::http::HEALTH_BODY))
+    };
+    probe().unwrap_or(false)
+}
+
 fn dechunk(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some(eol) = data.windows(2).position(|w| w == b"\r\n") {
@@ -281,6 +298,16 @@ mod tests {
                 .unwrap()
                 .contains("web")
         );
+
+        assert!(is_termly(port));
+        let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let other_port = other.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = other.accept() {
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+            }
+        });
+        assert!(!is_termly(other_port));
 
         *token.write().unwrap() = "rotated".into();
         assert_eq!(

@@ -1,4 +1,1 @@
-- New logo: a lowercase "t" with a blinking cursor
-- Folders in the host list, like MySQL Lens: create, rename and remove folders, drag hosts between them, or use "Move to folder" in the right-click menu. A "Folder" field in the host editor, and a + button to add a host straight into a folder
-- Right-click menu on hosts: open terminal, test, edit, move, delete
-- Agents see each host's folder, so you can say "check every server in Production"
+- Fixed "could not listen on 127.0.0.1:47821" on Windows: Termly now runs as a single instance (opening it again brings the existing window forward), waits for a closing copy to free the port, and if another program owns the port it switches to a free one and tells you to copy the agent setup again

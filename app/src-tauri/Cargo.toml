@@ -24,6 +24,7 @@ termly-core.workspace = true
 termly-mcp.workspace = true
 tokio = { version = "1", features = ["sync", "time"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

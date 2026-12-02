@@ -150,6 +150,7 @@ fn to_host(
         auth,
         tags: vec!["ssh-config".to_owned()],
         permission: PermissionLevel::default(),
+        folder: None,
     };
     host.validate().map_err(|e| e.to_string())?;
     Ok(host)

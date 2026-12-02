@@ -41,6 +41,25 @@ pub struct Host {
     pub tags: Vec<String>,
     #[serde(default)]
     pub permission: PermissionLevel,
+    /// Folder in the host list; `None` is the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+/// Longest folder name, in characters.
+pub const MAX_FOLDER_LEN: usize = 64;
+
+fn folder_ok(f: &str) -> bool {
+    let len = f.chars().count();
+    (1..=MAX_FOLDER_LEN).contains(&len) && f.trim() == f && !f.chars().any(char::is_control)
+}
+
+/// Trims a folder name; blank means the top level.
+pub fn normalize_folder(folder: Option<&str>) -> Option<String> {
+    folder
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned)
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -55,6 +74,8 @@ pub enum HostError {
     ZeroPort,
     #[error("user must not be empty")]
     EmptyUser,
+    #[error("folder name must be 1 to {MAX_FOLDER_LEN} characters without line breaks")]
+    InvalidFolder,
 }
 
 impl Host {
@@ -81,6 +102,11 @@ impl Host {
         if self.user.trim().is_empty() {
             return Err(HostError::EmptyUser);
         }
+        if let Some(f) = &self.folder
+            && !folder_ok(f)
+        {
+            return Err(HostError::InvalidFolder);
+        }
         Ok(())
     }
 }
@@ -99,6 +125,7 @@ mod tests {
             auth: AuthMethod::Agent,
             tags: vec!["prod".into()],
             permission: PermissionLevel::default(),
+            folder: None,
         }
     }
 
@@ -137,6 +164,20 @@ mod tests {
                 HostError::EmptyAddress,
             ),
             (Host { port: 0, ..host() }, HostError::ZeroPort),
+            (
+                Host {
+                    folder: Some("a\nb".into()),
+                    ..host()
+                },
+                HostError::InvalidFolder,
+            ),
+            (
+                Host {
+                    folder: Some("x".repeat(MAX_FOLDER_LEN + 1)),
+                    ..host()
+                },
+                HostError::InvalidFolder,
+            ),
             (
                 Host {
                     user: String::new(),

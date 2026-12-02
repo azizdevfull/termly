@@ -163,6 +163,7 @@ impl Backend for AppBackend {
                 id: h.id,
                 alias: h.alias,
                 tags: h.tags,
+                folder: h.folder,
                 permission: h.permission,
             })
             .collect()

@@ -43,6 +43,8 @@ pub struct HostInput {
     tags: Vec<String>,
     #[serde(default)]
     permission: PermissionLevel,
+    #[serde(default)]
+    folder: Option<String>,
     /// `None` keeps the stored password; `Some` replaces it.
     password: Option<String>,
     /// `None` keeps the stored passphrase; `Some("")` removes it.
@@ -97,6 +99,7 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
         auth: expand_key_path(input.auth, state.home.as_deref()),
         tags: input.tags,
         permission: input.permission,
+        folder: termly_core::normalize_folder(input.folder.as_deref()),
     };
     let host = state.hosts.save(host).map_err(|e| e.to_string())?;
 
@@ -131,6 +134,19 @@ pub fn host_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
         let _ = state.secrets.set(&secret_key(&id, kind), None);
     }
     Ok(())
+}
+
+/// Moves hosts into a folder; `None` or blank puts them at the top level.
+#[tauri::command]
+pub fn hosts_move(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    folder: Option<String>,
+) -> CmdResult<usize> {
+    state
+        .hosts
+        .move_to(&ids, folder.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]

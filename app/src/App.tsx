@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { Toaster, toast } from "sonner";
 import { ActivityPanel } from "@/components/activity-panel";
 import { ApprovalDialog } from "@/components/approval-dialog";
+import { AskDialog } from "@/components/ask-dialog";
 import { CommandPalette } from "@/components/command-palette";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
@@ -125,6 +126,7 @@ export function App() {
       <ApprovalDialog />
       <CommandPalette onToggleTheme={toggle} />
       <ConfirmDialog />
+      <AskDialog />
       <SettingsDialog theme={theme} />
       <Toaster
         theme={theme}

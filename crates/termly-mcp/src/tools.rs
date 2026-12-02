@@ -36,7 +36,7 @@ pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "list_hosts",
         kind: ToolKind::ReadOnly,
-        description: "List the servers you can reach through Termly, with their access level. \
+        description: "List the servers you can reach through Termly, with their folder, tags and access level. \
             read-only: only read tools; ask: changes need the user's approval; \
             auto: changes run unless risky. Call this first.",
         schema: || json!({ "type": "object", "properties": {}, "additionalProperties": false }),

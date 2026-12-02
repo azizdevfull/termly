@@ -42,6 +42,7 @@ pub fn run() {
             hosts::hosts_list,
             hosts::host_save,
             hosts::host_delete,
+            hosts::hosts_move,
             hosts::ssh_config_import,
             hosts::host_test,
             sessions::session_open,

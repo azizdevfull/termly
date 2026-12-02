@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { Eye, EyeOff, Loader2, Plug, Server } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import {
   testHost,
   type PermissionLevel,
 } from "@/lib/hosts";
+import { folderNames } from "@/lib/folders";
 import { cn } from "@/lib/utils";
 
 type AuthKind = AuthMethod["kind"];
@@ -35,6 +36,7 @@ interface Form {
   authKind: AuthKind;
   keyPath: string;
   tags: string;
+  folder: string;
   permission: PermissionLevel;
 }
 
@@ -46,6 +48,7 @@ const blank: Form = {
   authKind: "private-key",
   keyPath: "~/.ssh/id_ed25519",
   tags: "",
+  folder: "",
   permission: "ask",
 };
 
@@ -58,6 +61,7 @@ function fromHost(h: Host): Form {
     authKind: h.auth.kind,
     keyPath: h.auth.kind === "private-key" ? h.auth.path : blank.keyPath,
     tags: h.tags.join(", "),
+    folder: h.folder ?? "",
     permission: h.permission,
   };
 }
@@ -179,9 +183,13 @@ export function HostDialog() {
 }
 
 function HostForm({ editing }: { editing: Host | null }) {
+  const allHosts = useHosts((s) => s.hosts);
+  const folders = useMemo(() => folderNames(allHosts, []), [allHosts]);
   const { save, closeEditor } = useHosts.getState();
   const [form, setForm] = useState<Form>(() =>
-    editing ? fromHost(editing) : blank,
+    editing
+      ? fromHost(editing)
+      : { ...blank, folder: useHosts.getState().draftFolder ?? "" },
   );
   const [password, setPassword] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -257,6 +265,7 @@ function HostForm({ editing }: { editing: Host | null }) {
         .map((t) => t.trim())
         .filter(Boolean),
       permission: form.permission,
+      folder: form.folder.trim() || null,
     };
     if (form.authKind === "password" && password) input.password = password;
     if (form.authKind === "private-key" && passphrase)
@@ -407,8 +416,26 @@ function HostForm({ editing }: { editing: Host | null }) {
           )}
 
           <Field
+            label="Folder"
+            className="col-span-3"
+            hint="Groups hosts in the list"
+          >
+            <Input
+              value={form.folder}
+              onChange={(e) => set("folder", e.target.value)}
+              placeholder="none"
+              maxLength={64}
+              list="host-folders"
+            />
+            <datalist id="host-folders">
+              {folders.map((f) => (
+                <option key={f} value={f} />
+              ))}
+            </datalist>
+          </Field>
+          <Field
             label="Tags"
-            className="col-span-6"
+            className="col-span-3"
             hint="Comma separated, e.g. prod, eu"
           >
             <Input

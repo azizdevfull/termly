@@ -1,6 +1,4 @@
-- AI agents can now work on your servers through Termly (MCP). Click "Connect an agent" for one-click setup for Claude Code, Claude Desktop and Cursor; agents see host aliases only, never addresses, keys or passwords
-- Read tools: system overview, disk usage, processes, services, logs, network, HTTP timing check, Docker containers and logs
-- Change tools: run a command, write a file, restart a service or container
-- Approval popup with the agent's reason: edit a command before it runs, see a diff before a file is written (the old file is backed up). Risky commands always ask, even on "auto" hosts; catastrophic ones are refused
-- AI activity panel (Ctrl+Shift+A) with search, a persistent audit log, and a kill switch that stops everything at once
-- Command palette (Ctrl+K) and shortcuts: Ctrl+W close tab, Ctrl+T quick-open a terminal, Ctrl+Tab / Ctrl+1…9 switch tabs, Ctrl+, settings, Ctrl+= / Ctrl+- font size, Ctrl+Shift+C / V copy and paste, Ctrl+C copies when text is selected
+- New logo: a lowercase "t" with a blinking cursor
+- Folders in the host list, like MySQL Lens: create, rename and remove folders, drag hosts between them, or use "Move to folder" in the right-click menu. A "Folder" field in the host editor, and a + button to add a host straight into a folder
+- Right-click menu on hosts: open terminal, test, edit, move, delete
+- Agents see each host's folder, so you can say "check every server in Production"

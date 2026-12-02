@@ -26,6 +26,7 @@ pub struct HostInfo {
     pub id: String,
     pub alias: String,
     pub tags: Vec<String>,
+    pub folder: Option<String>,
     pub permission: PermissionLevel,
     pub is_root: bool,
 }
@@ -228,6 +229,7 @@ impl<B: Backend> Gateway<B> {
                         PermissionLevel::Ask => "ask",
                         PermissionLevel::Auto => "auto",
                     },
+                    "folder": h.folder,
                     "tags": h.tags,
                 })
             })
@@ -462,6 +464,7 @@ pub(crate) mod tests {
                 id: "id-1".into(),
                 alias: "web".into(),
                 tags: vec!["prod".into()],
+                folder: Some("Production".into()),
                 permission: self.permission.lock().unwrap().unwrap_or_default(),
                 is_root: true,
             }]
@@ -705,6 +708,7 @@ pub(crate) mod tests {
         let (gw, _) = gateway(PermissionLevel::Ask, None);
         let r = gw.call("a", "list_hosts", &Map::new()).await;
         assert!(r.text.contains("\"web\"") && r.text.contains("\"ask\""));
+        assert!(r.text.contains("\"Production\""));
         assert!(!r.text.contains("id-1"));
     }
 }

@@ -17,6 +17,8 @@ export interface Host {
   auth: AuthMethod;
   tags: string[];
   permission: PermissionLevel;
+  /** Folder in the host list; absent at the top level. */
+  folder?: string | null;
   hasPassword: boolean;
   hasPassphrase: boolean;
 }
@@ -30,6 +32,7 @@ export interface HostInput {
   auth: AuthMethod;
   tags: string[];
   permission: PermissionLevel;
+  folder?: string | null;
   /** Omitted keeps the stored password. */
   password?: string;
   /** Omitted keeps the stored passphrase; "" removes it. */
@@ -83,6 +86,11 @@ interface HostsState {
   remove: (id: string) => Promise<void>;
   importSshConfig: () => Promise<ImportResult>;
   openEditor: (host: Host | null, autoTest?: boolean) => void;
+  /** Opens the editor for a new host inside `folder`. */
+  newHostIn: (folder: string | null) => void;
+  /** Folder preset for a new host. */
+  draftFolder: string | null;
+  move: (ids: string[], folder: string | null) => Promise<void>;
   closeEditor: () => void;
 }
 
@@ -121,7 +129,17 @@ export const useHosts = create<HostsState>((set, get) => ({
     return result;
   },
 
-  openEditor: (host, autoTest = false) => set({ editing: host, autoTest }),
+  openEditor: (host, autoTest = false) =>
+    set({ editing: host, autoTest, draftFolder: null }),
+  newHostIn: (folder) =>
+    set({ editing: null, autoTest: false, draftFolder: folder }),
+  draftFolder: null,
+
+  move: async (ids, folder) => {
+    requireDesktop();
+    await invoke("hosts_move", { ids, folder });
+    await get().load();
+  },
   closeEditor: () => set({ editing: undefined, autoTest: false }),
 }));
 

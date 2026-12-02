@@ -86,6 +86,27 @@ impl HostStore {
         Ok(host)
     }
 
+    /// Puts the hosts with `ids` into `folder` (`None` = top level).
+    /// Returns how many hosts changed; unknown ids are ignored.
+    pub fn move_to(&self, ids: &[String], folder: Option<&str>) -> Result<usize> {
+        let folder = crate::host::normalize_folder(folder);
+        let mut hosts = self.lock();
+        let mut next = hosts.clone();
+        let mut changed = 0;
+        for h in next.iter_mut().filter(|h| ids.contains(&h.id)) {
+            if h.folder != folder {
+                h.folder.clone_from(&folder);
+                h.validate()?;
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            write_atomic(&self.path, &next)?;
+            *hosts = next;
+        }
+        Ok(changed)
+    }
+
     pub fn delete(&self, id: &str) -> Result<Host> {
         let mut hosts = self.lock();
         let pos = hosts
@@ -214,7 +235,30 @@ mod tests {
             auth: AuthMethod::Agent,
             tags: vec![],
             permission: PermissionLevel::Ask,
+            folder: None,
         }
+    }
+
+    #[test]
+    fn move_to_sets_and_clears_folders_and_persists() {
+        let (dir, store) = temp_store();
+        store.save(host("a", "web")).unwrap();
+        store.save(host("b", "db")).unwrap();
+        let ids = vec!["a".to_owned(), "b".to_owned(), "nope".to_owned()];
+        assert_eq!(store.move_to(&ids, Some("  Production ")).unwrap(), 2);
+        assert_eq!(store.move_to(&ids, Some("Production")).unwrap(), 0);
+        let reopened = HostStore::open(dir.path().join("hosts.json")).unwrap();
+        assert_eq!(
+            reopened.get("a").unwrap().folder.as_deref(),
+            Some("Production")
+        );
+        assert_eq!(store.move_to(&["a".to_owned()], Some("  ")).unwrap(), 1);
+        assert_eq!(store.get("a").unwrap().folder, None);
+        assert!(store.move_to(&["b".to_owned()], Some("bad\nname")).is_err());
+        assert_eq!(
+            store.get("b").unwrap().folder.as_deref(),
+            Some("Production")
+        );
     }
 
     fn temp_store() -> (tempfile::TempDir, HostStore) {

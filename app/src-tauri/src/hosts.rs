@@ -1,6 +1,7 @@
 //! Tauri commands for managing hosts. Secrets go in, never come back out.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -12,6 +13,7 @@ pub struct AppState {
     pub hosts: HostStore,
     pub secrets: Box<dyn SecretStore>,
     pub home: Option<PathBuf>,
+    pub known_hosts: Arc<KnownHosts>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -168,4 +170,59 @@ pub fn ssh_config_import(state: State<'_, AppState>) -> CmdResult<ImportResult> 
         invalid: parsed.skipped,
         path: path.display().to_string(),
     })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestInput {
+    /// Set when testing a saved host: stored secrets fill in missing ones.
+    id: Option<String>,
+    address: String,
+    port: u16,
+    user: String,
+    auth: AuthMethod,
+    password: Option<String>,
+    passphrase: Option<String>,
+    /// Fingerprint the user approved after a previous `unknown-host-key`.
+    accept_fingerprint: Option<String>,
+}
+
+#[tauri::command]
+pub async fn host_test(state: State<'_, AppState>, input: TestInput) -> CmdResult<TestOutcome> {
+    let stored = |kind| {
+        input
+            .id
+            .as_deref()
+            .and_then(|id| state.secrets.get(&secret_key(id, kind)))
+    };
+    let credentials = match expand_key_path(input.auth, state.home.as_deref()) {
+        AuthMethod::Password => Credentials::Password(
+            input
+                .password
+                .filter(|p| !p.is_empty())
+                .or_else(|| stored(SecretKind::Password))
+                .ok_or("Enter the password first")?,
+        ),
+        AuthMethod::PrivateKey { path } => Credentials::Key {
+            path,
+            passphrase: input
+                .passphrase
+                .filter(|p| !p.is_empty())
+                .or_else(|| stored(SecretKind::Passphrase)),
+        },
+        AuthMethod::Agent => Credentials::AgentOrDefaultKeys,
+    };
+    let target = Target {
+        address: input.address.trim(),
+        port: input.port,
+        user: input.user.trim(),
+    };
+    Ok(ssh::test_connection(
+        target,
+        credentials,
+        state.known_hosts.clone(),
+        state.home.as_deref(),
+        input.accept_fingerprint,
+    )
+    .await)
 }

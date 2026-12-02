@@ -1,4 +1,3 @@
-- Hosts: add, edit and delete servers; passwords and key passphrases are kept in the OS keychain
-- Import hosts from ~/.ssh/config in one click
-- Per-host AI agent access level: read-only, ask or auto
-- Automatic updates: Termly checks GitHub Releases and installs new versions in one click
+- Test connection: check any host from the editor or the host list, with latency, login method and server OS
+- Server keys are verified against ~/.ssh/known_hosts; new servers show their fingerprint for you to confirm, changed keys are blocked
+- "Agent / default" login now works like ssh: ssh-agent or Pageant first, then ~/.ssh/id_ed25519, id_ecdsa, id_rsa

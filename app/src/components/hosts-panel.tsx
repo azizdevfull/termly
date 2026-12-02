@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
-import { FileDown, Pencil, Plus, Search, Server, Trash2 } from "lucide-react";
+import {
+  FileDown,
+  Pencil,
+  Plug,
+  Plus,
+  Search,
+  Server,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { confirmDestructive } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -57,6 +65,16 @@ function HostRow({ host }: { host: Host }) {
         </span>
       </span>
       <span className="hidden items-center group-hover:flex">
+        <Tooltip content="Test connection">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => openEditor(host, true)}
+            aria-label={`Test ${host.alias}`}
+          >
+            <Plug />
+          </Button>
+        </Tooltip>
         <Tooltip content="Edit">
           <Button
             size="icon-xs"

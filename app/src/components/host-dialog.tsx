@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Eye, EyeOff, Loader2, Server } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Eye, EyeOff, Loader2, Plug, Server } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,11 +12,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/misc";
+import { TestResult, type TestState } from "@/components/test-result";
 import {
   useHosts,
   type AuthMethod,
   type Host,
   type HostInput,
+  testHost,
   type PermissionLevel,
 } from "@/lib/hosts";
 import { cn } from "@/lib/utils";
@@ -61,7 +63,7 @@ function fromHost(h: Host): Form {
 const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
   { value: "private-key", label: "Private key" },
   { value: "password", label: "Password" },
-  { value: "agent", label: "SSH agent" },
+  { value: "agent", label: "Agent / default" },
 ];
 
 const PERMISSION_OPTIONS: {
@@ -199,6 +201,7 @@ function HostForm({ editing }: { editing: Host | null }) {
   const [password, setPassword] = useState("");
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
+  const [test, setTest] = useState<TestState>({ state: "idle" });
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -215,12 +218,48 @@ function HostForm({ editing }: { editing: Host | null }) {
     (form.authKind !== "private-key" || form.keyPath.trim()) &&
     !needsPassword;
 
+  const authOf = (): AuthMethod =>
+    form.authKind === "private-key"
+      ? { kind: "private-key", path: form.keyPath.trim() }
+      : { kind: form.authKind };
+
+  const canTest =
+    form.address.trim() && form.user.trim() && portValid && !needsPassword;
+
+  async function runTest(acceptFingerprint?: string) {
+    if (!canTest || test.state === "busy") return;
+    setTest({ state: "busy" });
+    try {
+      const outcome = await testHost({
+        id: editing?.id,
+        address: form.address,
+        port,
+        user: form.user,
+        auth: authOf(),
+        password: form.authKind === "password" ? password : undefined,
+        passphrase: form.authKind === "private-key" ? passphrase : undefined,
+        acceptFingerprint,
+      });
+      setTest({ state: "done", outcome });
+    } catch (e) {
+      setTest({
+        state: "done",
+        outcome: { status: "error", message: String(e) },
+      });
+    }
+  }
+
+  // "Test connection" from the host list opens the editor and tests at once.
+  const autoTested = useRef(false);
+  useEffect(() => {
+    if (autoTested.current || !useHosts.getState().autoTest) return;
+    autoTested.current = true;
+    void runTest();
+  });
+
   async function submit() {
     if (!canSave || busy) return;
-    const auth: AuthMethod =
-      form.authKind === "private-key"
-        ? { kind: "private-key", path: form.keyPath.trim() }
-        : { kind: form.authKind };
+    const auth = authOf();
     const input: HostInput = {
       id: editing?.id,
       alias: form.alias,
@@ -359,8 +398,11 @@ function HostForm({ editing }: { editing: Host | null }) {
           )}
           {form.authKind === "agent" && (
             <p className="col-span-6 text-[11px] text-muted-foreground">
-              Uses keys loaded in ssh-agent (macOS) or Pageant / OpenSSH agent
-              (Windows).
+              Like the ssh command: keys in ssh-agent (or Pageant / OpenSSH
+              agent on Windows) first, then{" "}
+              <span className="font-mono">~/.ssh/id_ed25519</span>,{" "}
+              <span className="font-mono">id_ecdsa</span>,{" "}
+              <span className="font-mono">id_rsa</span>.
             </p>
           )}
 
@@ -386,21 +428,37 @@ function HostForm({ editing }: { editing: Host | null }) {
             />
           </Field>
         </div>
+        <TestResult test={test} onTrust={(fp) => void runTest(fp)} />
       </form>
 
-      <DialogFooter>
-        <Button variant="ghost" size="sm" onClick={closeEditor}>
-          Cancel
-        </Button>
+      <DialogFooter className="justify-between">
         <Button
+          variant="outline"
           size="sm"
-          type="submit"
-          form="host-form"
-          disabled={!canSave || busy}
+          onClick={() => void runTest()}
+          disabled={!canTest || test.state === "busy"}
         >
-          {busy && <Loader2 className="animate-spin" />}
-          {editing ? "Save" : "Add host"}
+          {test.state === "busy" ? (
+            <Loader2 className="animate-spin" />
+          ) : (
+            <Plug />
+          )}
+          Test connection
         </Button>
+        <span className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={closeEditor}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            type="submit"
+            form="host-form"
+            disabled={!canSave || busy}
+          >
+            {busy && <Loader2 className="animate-spin" />}
+            {editing ? "Save" : "Add host"}
+          </Button>
+        </span>
       </DialogFooter>
     </>
   );

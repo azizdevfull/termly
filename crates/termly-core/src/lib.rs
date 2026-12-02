@@ -4,6 +4,7 @@
 //! authenticate; passwords and passphrases go through a [`SecretStore`].
 
 mod host;
+pub mod ssh;
 pub mod ssh_config;
 mod store;
 

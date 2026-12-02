@@ -43,20 +43,50 @@ export interface ImportResult {
   path: string;
 }
 
+export type TestOutcome =
+  | {
+      status: "ok";
+      latencyMs: number;
+      authMethod: string;
+      server: string | null;
+    }
+  | { status: "unknown-host-key"; fingerprint: string; algorithm: string }
+  | { status: "host-key-changed"; fingerprint: string; algorithm: string }
+  | { status: "auth-failed"; tried: string[] }
+  | { status: "error"; message: string };
+
+export interface TestInput {
+  id?: string;
+  address: string;
+  port: number;
+  user: string;
+  auth: AuthMethod;
+  password?: string;
+  passphrase?: string;
+  acceptFingerprint?: string;
+}
+
+export async function testHost(input: TestInput): Promise<TestOutcome> {
+  requireDesktop();
+  return invoke<TestOutcome>("host_test", { input });
+}
+
 interface HostsState {
   hosts: Host[];
   loaded: boolean;
   /** Host being edited in the dialog; `null` = new host; `undefined` = closed. */
   editing: Host | null | undefined;
+  /** Run a connection test as soon as the editor opens. */
+  autoTest: boolean;
   load: () => Promise<void>;
   save: (input: HostInput) => Promise<Host>;
   remove: (id: string) => Promise<void>;
   importSshConfig: () => Promise<ImportResult>;
-  openEditor: (host: Host | null) => void;
+  openEditor: (host: Host | null, autoTest?: boolean) => void;
   closeEditor: () => void;
 }
 
-function requireDesktop() {
+export function requireDesktop() {
   if (!isTauri()) throw new Error("Hosts are available in the desktop app.");
 }
 
@@ -64,6 +94,7 @@ export const useHosts = create<HostsState>((set, get) => ({
   hosts: [],
   loaded: false,
   editing: undefined,
+  autoTest: false,
 
   load: async () => {
     if (!isTauri()) return set({ loaded: true });
@@ -90,8 +121,8 @@ export const useHosts = create<HostsState>((set, get) => ({
     return result;
   },
 
-  openEditor: (host) => set({ editing: host }),
-  closeEditor: () => set({ editing: undefined }),
+  openEditor: (host, autoTest = false) => set({ editing: host, autoTest }),
+  closeEditor: () => set({ editing: undefined, autoTest: false }),
 }));
 
 export function authLabel(auth: AuthMethod): string {

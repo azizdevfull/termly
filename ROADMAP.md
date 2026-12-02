@@ -53,10 +53,11 @@ This is the first public release.
 ### Host & secret management
 - [x] Add / edit / delete hosts (alias, address, port, user, auth method, tags)
 - [x] Import from `~/.ssh/config`
-- [ ] Auth: password, private key, ssh-agent / Pageant
+- [x] Auth: password, private key, ssh-agent / Pageant, default keys
 - [x] Secrets in the OS keychain (Windows Credential Manager / macOS Keychain)
 - [ ] Optional master-password vault (needed for sync, Phase 5)
-- [ ] Host key verification (`known_hosts`), warn on change
+- [x] Host key verification (`known_hosts`), warn on change
+- [x] Test connection (latency, auth method, server OS)
 
 ### MCP server
 - [ ] Transports: stdio and localhost streamable HTTP with bearer token

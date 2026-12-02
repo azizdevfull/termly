@@ -1,0 +1,84 @@
+#!/bin/sh
+# Installs (or updates) Termly on macOS.
+#
+#   curl -fsSL https://raw.githubusercontent.com/azizdevfull/termly/main/install.sh | sh
+#
+# A specific version:  curl -fsSL .../install.sh | TERMLY_VERSION=0.7.0 sh
+# Another folder:      curl -fsSL .../install.sh | TERMLY_INSTALL_DIR="$HOME/Applications" sh
+#
+# Installs into /Applications when it is writable, otherwise ~/Applications,
+# so no sudo is needed. Windows: see install.ps1.
+set -eu
+
+REPO="https://github.com/azizdevfull/termly"
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf 'Termly: %s\n' "$*" >&2
+  exit 1
+}
+
+if [ "$(uname -s)" != "Darwin" ]; then
+  fail "this installer is for macOS. On Windows, run in PowerShell:
+  irm https://raw.githubusercontent.com/azizdevfull/termly/main/install.ps1 | iex"
+fi
+for tool in curl tar; do
+  command -v "$tool" >/dev/null 2>&1 || fail "$tool is required."
+done
+
+# Which version: the one asked for, or the latest release (from the updater manifest).
+version="${TERMLY_VERSION:-}"
+if [ -n "$version" ]; then
+  version="${version#v}"
+  case "$version" in
+    *[!0-9.]* | "" | .* | *. | *..*) fail "'$version' is not a version like 0.7.0." ;;
+  esac
+else
+  say "Looking for the latest version..."
+  manifest="$(curl -fsSL "$REPO/releases/latest/download/latest.json")" ||
+    fail "could not reach GitHub."
+  version="$(printf '%s' "$manifest" | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([0-9.]*\)".*/\1/p' | head -n 1)"
+  [ -n "$version" ] || fail "the release manifest has no version."
+fi
+url="$REPO/releases/download/v$version/Termly_universal.app.tar.gz"
+
+# Where to put Termly.app.
+dest="${TERMLY_INSTALL_DIR:-}"
+if [ -z "$dest" ]; then
+  if [ -w /Applications ]; then
+    dest="/Applications"
+  else
+    dest="$HOME/Applications"
+  fi
+fi
+mkdir -p "$dest" || fail "could not create $dest."
+[ -w "$dest" ] || fail "$dest is not writable. Set TERMLY_INSTALL_DIR to another folder."
+app="$dest/Termly.app"
+
+# The app cannot be replaced while it runs.
+if pgrep -f "$app/Contents/MacOS/" >/dev/null 2>&1; then
+  fail "Termly is running. Quit it (Cmd+Q) and run this command again."
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+say "Downloading Termly $version..."
+curl -fL --progress-bar "$url" -o "$tmp/termly.tar.gz" ||
+  fail "download failed. Is $version a released version?"
+
+# A truncated download or an HTML error page does not unpack into an app.
+tar -xzf "$tmp/termly.tar.gz" -C "$tmp" 2>/dev/null ||
+  fail "the download is damaged. Try again later."
+[ -d "$tmp/Termly.app/Contents/MacOS" ] ||
+  fail "the download does not contain Termly.app."
+
+say "Installing into $dest..."
+rm -rf "$app"
+mv "$tmp/Termly.app" "$app"
+# Files fetched with curl are not quarantined, but clear the flag in case.
+xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+
+say "Termly $version is installed in $app."
+say "Open it from Launchpad, or run: open \"$app\""
+say "Later versions install themselves from inside the app."

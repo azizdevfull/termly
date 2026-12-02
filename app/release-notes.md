@@ -1,2 +1,2 @@
-- Update prompts now appear on their own: Termly checks at startup, every 30 minutes and when you return to the window
-- "Later" hides an update for 12 hours instead of skipping that version for good
+- Faster terminal: keystrokes are sent immediately instead of being held back by TCP batching (Nagle), so typing over SSH feels like a native terminal
+- Fast typing and pastes keep their exact order

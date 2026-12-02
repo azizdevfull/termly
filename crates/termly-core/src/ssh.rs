@@ -215,6 +215,8 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
             inactivity_timeout: None,
             keepalive_interval: Some(Duration::from_secs(30)),
             keepalive_max: 3,
+            // Keystrokes are tiny packets; Nagle would hold each one back.
+            nodelay: true,
             ..Default::default()
         }
     } else {

@@ -44,8 +44,29 @@ function toFailure(e: unknown): OpenFailure {
   return { status: "error", message: String(e) };
 }
 
-export const writeSession = (id: string, data: string) =>
-  invoke("session_write", { id, data });
+const pending = new Map<string, string>();
+const sending = new Set<string>();
+
+/**
+ * Queues input for a session. One write is in flight per session, so
+ * keystrokes keep their order; input typed meanwhile is sent as one batch.
+ */
+export function writeSession(id: string, data: string) {
+  pending.set(id, (pending.get(id) ?? "") + data);
+  if (!sending.has(id)) void flush(id);
+}
+
+async function flush(id: string) {
+  sending.add(id);
+  try {
+    for (let data = pending.get(id); data; data = pending.get(id)) {
+      pending.delete(id);
+      await invoke("session_write", { id, data }).catch(() => {});
+    }
+  } finally {
+    sending.delete(id);
+  }
+}
 
 export const resizeSession = (id: string, cols: number, rows: number) =>
   invoke("session_resize", { id, cols, rows });

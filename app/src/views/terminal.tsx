@@ -95,7 +95,7 @@ export function TerminalView({
 
     const input = term.onData((data) => {
       const id = sessionRef.current;
-      if (id) void writeSession(id, data).catch(() => {});
+      if (id) writeSession(id, data);
     });
     const resized = term.onResize(({ cols, rows }) => {
       const id = sessionRef.current;

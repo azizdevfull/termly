@@ -1,1 +1,2 @@
+- Dragging hosts between folders now works on Windows (the window no longer swallows drag events)
 - The installer now tells Windows to refresh cached icons, so the new Termly logo shows in the taskbar and Start menu after an update

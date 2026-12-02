@@ -1,3 +1,2 @@
-- Real SSH terminals: double-click a host (or the terminal icon) to open an interactive shell in a tab, with resize, reconnect and Ctrl+Shift+W to close
-- On Windows, keys that live only in WSL (~/.ssh inside your distro) are now tried automatically when the Windows keys are refused
-- "Browse…" button to pick a private key file, including keys under \\wsl.localhost
+- Update prompts now appear on their own: Termly checks at startup, every 30 minutes and when you return to the window
+- "Later" hides an update for 12 hours instead of skipping that version for good

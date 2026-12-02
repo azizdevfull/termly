@@ -2,22 +2,59 @@ import { isTauri } from "@tauri-apps/api/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { toast } from "sonner";
 
-const SKIP_KEY = "termly.updater.skipVersion";
+const SNOOZE_KEY = "termly.updater.snooze";
+/** "Later" hides an update for this long, then Termly asks again. */
+const SNOOZE_MS = 12 * 60 * 60 * 1000;
+const STARTUP_DELAY_MS = 4_000;
+const INTERVAL_MS = 30 * 60 * 1000;
+/** Minimum gap between checks triggered by focusing the window. */
+const FOCUS_GAP_MS = 10 * 60 * 1000;
 
-function skipped(): string | null {
+interface Snooze {
+  version: string;
+  until: number;
+}
+
+function snoozed(version: string): boolean {
   try {
-    return localStorage.getItem(SKIP_KEY);
+    const s = JSON.parse(
+      localStorage.getItem(SNOOZE_KEY) ?? "null",
+    ) as Snooze | null;
+    return s?.version === version && Date.now() < s.until;
   } catch {
-    return null;
+    return false;
   }
 }
 
-function skip(version: string) {
+function snooze(version: string) {
   try {
-    localStorage.setItem(SKIP_KEY, version);
+    const s: Snooze = { version, until: Date.now() + SNOOZE_MS };
+    localStorage.setItem(SNOOZE_KEY, JSON.stringify(s));
   } catch {
-    // Not remembering the choice only means asking again next start.
+    // Without storage the prompt simply comes back on the next check.
   }
+}
+
+let lastCheck = 0;
+
+/**
+ * Checks on startup, every 30 minutes, and when the window regains focus,
+ * so a running app learns about releases published after it started.
+ */
+export function startAutoUpdates(): () => void {
+  if (!isTauri()) return () => {};
+  const run = () => void checkForUpdates(false);
+  const startup = window.setTimeout(run, STARTUP_DELAY_MS);
+  const interval = window.setInterval(run, INTERVAL_MS);
+  const onFocus = () => {
+    if (Date.now() - lastCheck > FOCUS_GAP_MS) run();
+  };
+  window.addEventListener("focus", onFocus);
+  return () => {
+    window.clearTimeout(startup);
+    window.clearInterval(interval);
+    window.removeEventListener("focus", onFocus);
+  };
 }
 
 /**
@@ -34,6 +71,7 @@ export async function checkForUpdates(manual = false): Promise<void> {
     import("@tauri-apps/api/app"),
   ]);
   const current = await getVersion();
+  lastCheck = Date.now();
   let update: Update | null;
   try {
     update = await check({ timeout: 15000 });
@@ -47,7 +85,7 @@ export async function checkForUpdates(manual = false): Promise<void> {
     if (manual) toast.success(`Termly ${current} is the latest version`);
     return;
   }
-  if (!manual && skipped() === update.version) return;
+  if (!manual && snoozed(update.version)) return;
 
   const found = update;
   const notes = (found.body ?? "")
@@ -56,11 +94,13 @@ export async function checkForUpdates(manual = false): Promise<void> {
     .filter(Boolean)
     .slice(0, 3)
     .join(" · ");
+  // A fixed id keeps repeated checks from stacking the same prompt.
   toast(`Termly ${found.version} is available`, {
+    id: `update-${found.version}`,
     description: notes || `You have ${current}.`,
     duration: Infinity,
     action: { label: "Update now", onClick: () => void install(found) },
-    cancel: { label: "Later", onClick: () => skip(found.version) },
+    cancel: { label: "Later", onClick: () => snooze(found.version) },
   });
 }
 

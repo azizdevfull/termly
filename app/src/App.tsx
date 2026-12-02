@@ -10,7 +10,7 @@ import { TitleBar } from "@/components/title-bar";
 import { TooltipProvider } from "@/components/ui/misc";
 import { useTheme } from "@/lib/theme";
 import { useHosts } from "@/lib/hosts";
-import { checkForUpdates } from "@/lib/updater";
+import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
@@ -46,11 +46,7 @@ export function App() {
       );
   }, []);
 
-  useEffect(() => {
-    // Let the window settle before the first network call.
-    const t = window.setTimeout(() => void checkForUpdates(false), 4000);
-    return () => window.clearTimeout(t);
-  }, []);
+  useEffect(() => startAutoUpdates(), []);
 
   return (
     <TooltipProvider>

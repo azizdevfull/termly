@@ -1,2 +1,3 @@
-- Faster terminal: keystrokes are sent immediately instead of being held back by TCP batching (Nagle), so typing over SSH feels like a native terminal
-- Fast typing and pastes keep their exact order
+- New terminal colors: a full 16-color palette tuned to match Termly, so `ls`, git and prompts look crisp in both dark and light themes
+- Settings (gear icon, top right): pick a color scheme — Match app, Termly Dark/Light, Tokyo Night, Catppuccin Mocha, One Dark, Dracula, Nord, GitHub Light, Solarized Light
+- Font size and cursor style (bar, block, underline) are adjustable and apply to open tabs instantly

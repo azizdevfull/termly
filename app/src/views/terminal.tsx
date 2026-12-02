@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Loader2, Pencil, RotateCw, X } from "lucide-react";
 import { TestResult } from "@/components/test-result";
@@ -15,6 +15,8 @@ import {
   type OpenFailure,
 } from "@/lib/sessions";
 import { useTabs } from "@/lib/tabs";
+import { useTerminalSettings } from "@/lib/terminal-settings";
+import { resolveScheme } from "@/lib/terminal-themes";
 import type { Theme } from "@/lib/theme";
 
 type Phase =
@@ -22,27 +24,6 @@ type Phase =
   | { state: "open" }
   | { state: "closed"; exitStatus: number | null }
   | { state: "failed"; failure: OpenFailure };
-
-const THEMES: Record<Theme, ITheme> = {
-  dark: {
-    background: "#15161a",
-    foreground: "#e4e6ea",
-    cursor: "#7aa7ff",
-    cursorAccent: "#15161a",
-    selectionBackground: "#7aa7ff55",
-  },
-  light: {
-    background: "#fcfcfd",
-    foreground: "#25272c",
-    cursor: "#2f62d9",
-    cursorAccent: "#fcfcfd",
-    selectionBackground: "#2f62d933",
-    yellow: "#a36d00",
-    brightYellow: "#b07c00",
-    white: "#6b6f76",
-    brightWhite: "#3a3d42",
-  },
-};
 
 export function TerminalView({
   tabId,
@@ -62,7 +43,9 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
   const acceptRef = useRef<string | undefined>(undefined);
-  const themeRef = useRef(theme);
+  const settings = useTerminalSettings();
+  const colors = resolveScheme(settings.scheme, theme).colors;
+  const initial = useRef({ colors, settings });
   const [phase, setPhase] = useState<Phase>({ state: "connecting" });
   const [attempt, setAttempt] = useState(0);
 
@@ -70,14 +53,21 @@ export function TerminalView({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    const { colors, settings } = initial.current;
     const term = new Terminal({
       fontFamily:
         '"JetBrains Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace',
-      fontSize: 13,
-      lineHeight: 1.15,
+      fontSize: settings.fontSize,
+      fontWeight: 400,
+      fontWeightBold: 650,
+      lineHeight: 1.2,
       cursorBlink: true,
+      cursorStyle: settings.cursorStyle,
+      cursorInactiveStyle: "outline",
+      drawBoldTextInBrightColors: false,
+      minimumContrastRatio: 3,
       scrollback: 10000,
-      theme: THEMES[themeRef.current],
+      theme: colors,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -117,9 +107,15 @@ export function TerminalView({
   }, []);
 
   useEffect(() => {
-    themeRef.current = theme;
-    if (termRef.current) termRef.current.options.theme = THEMES[theme];
-  }, [theme]);
+    const term = termRef.current;
+    if (!term) return;
+    term.options.theme = colors;
+    term.options.cursorStyle = settings.cursorStyle;
+    if (term.options.fontSize !== settings.fontSize) {
+      term.options.fontSize = settings.fontSize;
+      fitRef.current?.fit();
+    }
+  }, [colors, settings.cursorStyle, settings.fontSize]);
 
   useEffect(() => {
     if (!active) return;
@@ -187,10 +183,11 @@ export function TerminalView({
 
   return (
     <div
-      className="relative h-full bg-[#fcfcfd] dark:bg-[#15161a]"
+      className="relative h-full"
+      style={{ background: colors.background }}
       data-tab={tabId}
     >
-      <div ref={box} className="absolute inset-0 px-2 pt-1.5 pb-1" />
+      <div ref={box} className="absolute inset-0 py-2 pr-1 pl-3" />
 
       {phase.state === "connecting" && (
         <div className="pointer-events-none absolute top-3 right-4 flex items-center gap-2 rounded-md border bg-popover/90 px-2.5 py-1 text-xs text-muted-foreground shadow-sm">

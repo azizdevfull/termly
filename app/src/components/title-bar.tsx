@@ -1,5 +1,6 @@
 import { Command, Moon, Settings, Sun } from "lucide-react";
 import { BrandMark } from "@/components/brand";
+import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd, Tooltip } from "@/components/ui/misc";
 import type { Theme } from "@/lib/theme";
@@ -37,12 +38,10 @@ export function TitleBar({
             {theme === "dark" ? <Sun /> : <Moon />}
           </Button>
         </Tooltip>
-        <Tooltip content="Settings arrive in Phase 1">
-          <span>
-            <Button size="icon-sm" variant="ghost" disabled>
-              <Settings />
-            </Button>
-          </span>
+        <Tooltip content="Settings">
+          <Button size="icon-sm" variant="ghost" onClick={openSettings}>
+            <Settings />
+          </Button>
         </Tooltip>
       </div>
     </div>

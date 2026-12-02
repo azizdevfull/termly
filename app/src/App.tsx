@@ -4,6 +4,7 @@ import { Toaster, toast } from "sonner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
+import { SettingsDialog } from "@/components/settings-dialog";
 import { StatusBar } from "@/components/status-bar";
 import { TabBar } from "@/components/tab-bar";
 import { TitleBar } from "@/components/title-bar";
@@ -94,6 +95,7 @@ export function App() {
       </div>
       <HostDialog />
       <ConfirmDialog />
+      <SettingsDialog theme={theme} />
       <Toaster
         theme={theme}
         position="bottom-right"

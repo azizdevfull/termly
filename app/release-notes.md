@@ -1,2 +1,3 @@
 - Dragging hosts between folders now works on Windows (the window no longer swallows drag events)
 - The installer now tells Windows to refresh cached icons, so the new Termly logo shows in the taskbar and Start menu after an update
+- Releases are published only after every platform is uploaded, so macOS no longer sees "None of the fallback platforms were found" while a release is still building

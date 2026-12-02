@@ -67,8 +67,22 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: Termly v__VERSION__
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          # Published by the `publish` job once every platform is uploaded, so
+          # updaters never see a latest.json that lacks their platform.
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(node -p "require('./app/package.json').version")"
+          gh release edit "$tag" --draft=false --latest

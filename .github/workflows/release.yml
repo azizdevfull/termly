@@ -43,14 +43,21 @@ jobs:
         working-directory: app
         run: npm ci
 
-      # The updater shows these notes, so they come from one file in the repo.
+      # The updater shows these notes. They are the top section of
+      # CHANGELOG.md, which must be the version being released.
       - name: Release notes
         id: notes
         shell: bash
         run: |
+          version="$(node -p "require('./app/package.json').version")"
+          top="$(grep -m1 '^## ' CHANGELOG.md)"
+          case "$top" in
+            "## $version "* | "## $version") ;;
+            *) echo "::error::CHANGELOG.md starts with '$top', not $version"; exit 1 ;;
+          esac
           {
             echo 'body<<NOTES_EOF'
-            cat app/release-notes.md
+            awk '/^## /{n++; next} n==1' CHANGELOG.md | sed -E 's/[[:space:]]*\[try:[a-z-]+\][[:space:]]*$//'
             echo
             echo 'Installers are not code-signed yet: Windows SmartScreen may warn ("More info" → "Run anyway"); on macOS run `xattr -cr /Applications/Termly.app` if it says the app is damaged.'
             echo 'NOTES_EOF'

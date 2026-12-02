@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { Bot, FileDown, Plus, ShieldCheck } from "lucide-react";
+import { Bot, FileDown, Plus, ShieldCheck, Sparkles } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { Badge, Kbd } from "@/components/ui/misc";
+import { CHANGELOG } from "@/lib/changelog";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
 import { SHORTCUTS } from "@/lib/shortcuts";
+import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 const actions: {
@@ -45,13 +47,23 @@ export function Welcome() {
       <div className="mx-auto max-w-3xl px-8 pt-[9vh] pb-16">
         <div className="flex items-center gap-4">
           <BrandMark size="lg" />
-          <div>
+          <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-semibold tracking-tight">Termly</h1>
             <p className="text-muted-foreground">
               SSH client and safe MCP gateway · agents do the work, you keep the
               keys
             </p>
           </div>
+          {CHANGELOG[0] && (
+            <button
+              type="button"
+              onClick={() => useTabs.getState().openWhatsNew()}
+              className="flex shrink-0 items-center gap-1.5 self-start rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-xs transition-colors hover:border-primary/50 hover:text-foreground"
+            >
+              <Sparkles className="size-3.5 text-primary" />
+              What&apos;s new in {CHANGELOG[0].version}
+            </button>
+          )}
         </div>
 
         <div className="mt-8 grid grid-cols-3 gap-3">

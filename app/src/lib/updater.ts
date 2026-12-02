@@ -90,7 +90,13 @@ export async function checkForUpdates(manual = false): Promise<void> {
   const found = update;
   const notes = (found.body ?? "")
     .split("\n")
-    .map((l) => l.replace(/^[-*]\s*/, "").trim())
+    .filter((l) => /^\s*[-*]\s/.test(l))
+    .map((l) =>
+      l
+        .replace(/^\s*[-*]\s*/, "")
+        .replace(/\*\*|`/g, "")
+        .trim(),
+    )
     .filter(Boolean)
     .slice(0, 3)
     .join(" · ");

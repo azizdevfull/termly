@@ -23,7 +23,10 @@ export interface TerminalTab {
   broadcast: boolean;
 }
 
-export type Tab = { id: "welcome"; kind: "welcome" } | TerminalTab;
+export type Tab =
+  | { id: "welcome"; kind: "welcome" }
+  | { id: "whats-new"; kind: "whats-new" }
+  | TerminalTab;
 
 export const MAX_PANES = 4;
 
@@ -31,6 +34,8 @@ interface TabsState {
   tabs: Tab[];
   active: string;
   openTerminal: (host: Host) => void;
+  /** Opens the "What's new" tab, or switches to it. */
+  openWhatsNew: () => void;
   /** Adds a pane to the active tab: `host`, or the focused pane's host. */
   split: (dir: SplitDir, host?: Host) => void;
   close: (id: string) => void;
@@ -48,6 +53,7 @@ const welcome: Tab = { id: "welcome", kind: "welcome" };
 
 export function tabTitle(tab: Tab): string {
   if (tab.kind === "welcome") return "Welcome";
+  if (tab.kind === "whats-new") return "What's new";
   const first = tab.panes[0]?.title ?? "Terminal";
   return tab.panes.length > 1 ? `${first} +${tab.panes.length - 1}` : first;
 }
@@ -146,6 +152,15 @@ export const useTabs = create<TabsState>((set, get) => ({
     set((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
   },
 
+  openWhatsNew: () => {
+    set((s) => ({
+      tabs: s.tabs.some((t) => t.id === "whats-new")
+        ? s.tabs
+        : [...s.tabs, { id: "whats-new", kind: "whats-new" }],
+      active: "whats-new",
+    }));
+  },
+
   split: (dir, host) => {
     const tab = activeTerminal();
     if (!tab) {
@@ -181,7 +196,11 @@ export const useTabs = create<TabsState>((set, get) => ({
 
   closeFocused: () => {
     const tab = activeTerminal();
-    if (!tab) return;
+    if (!tab) {
+      const { active } = get();
+      if (active === "whats-new") get().close(active);
+      return;
+    }
     get().closePane(tab.id, tab.focused);
   },
 

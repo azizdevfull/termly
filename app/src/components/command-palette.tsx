@@ -13,6 +13,7 @@ import {
   Search,
   Server,
   Settings,
+  Sparkles,
   SquareChevronRight,
   TextCursorInput,
 } from "lucide-react";
@@ -189,6 +190,14 @@ function Palette({
         icon: <Moon />,
         label: "Toggle light / dark theme",
         run: onToggleTheme,
+      },
+      {
+        id: "whats-new",
+        group: "Actions",
+        icon: <Sparkles />,
+        label: "What's new",
+        hint: "changelog release notes",
+        run: () => useTabs.getState().openWhatsNew(),
       },
       {
         id: "update",

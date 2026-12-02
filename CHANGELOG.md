@@ -1,0 +1,153 @@
+# Changelog
+
+Newest first. Termly shows this file on its "What's new" page, and the top
+section becomes the release notes and the update prompt.
+
+Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
+`### Fixed`, then one `- ` line per change. Shortcuts go in backticks
+(`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
+(see `app/src/views/whats-new.tsx`); it is removed from the release notes.
+
+## 0.7.1 — 2026-12-02
+
+### New
+
+- **What's new.** Every version's changes on one page. Click the version in the status bar, or search "What's new" in the command palette (`Ctrl+K`).
+
+## 0.7.0 — 2026-12-02
+
+### New
+
+- **Split panes.** Up to 4 terminals in one tab: `Ctrl+Shift+D` splits right, `Ctrl+Shift+E` splits down, `Ctrl+Shift+→` moves between panes, `Ctrl+W` closes the focused pane. Right-click a host → "Open in split" to put another server next to the current one. [try:split]
+- **Broadcast.** `Ctrl+Shift+B` sends what you type to every pane of the tab, for running the same thing on several servers. [try:broadcast]
+- **Snippets.** Save commands you use often and run them with `Ctrl+Shift+S`, in the focused pane, every pane of the tab, or every open terminal. [try:snippets]
+- **Auto-reconnect.** When a connection drops, the terminal reconnects by itself with growing pauses, and right away when the network comes back. Dead connections are noticed in about 45 seconds.
+- **Session restore.** Tabs and split panes you had open come back when you start Termly. Both can be turned off in Settings. [try:settings]
+- **Jump hosts.** Connect through a bastion: pick another saved host as the jump host (chains work too). `ProxyJump` in ~/.ssh/config is imported. AI agents use the same route. [try:new-host]
+
+## 0.6.2 — 2026-12-02
+
+### Fixed
+
+- `upload_file` with a `mode` now works on macOS and BSD servers (their chmod took the `--` separator for a file name).
+
+## 0.6.1 — 2026-12-02
+
+### Fixed
+
+- The host and tag picker in agent rules now uses Termly's own dropdown, so it is no longer white in dark mode.
+
+## 0.6.0 — 2026-12-02
+
+### New
+
+- **One token per agent.** Add Claude Code, Claude Desktop, Cursor and others as separate agents. Each shows by name in approvals and the activity log, and can be turned off, given a new token or removed on its own; turning one off stops what it is doing at once. Your existing setup keeps working as the "Default" agent. [try:agents]
+- **Your own rules.** Per host, per tag or everywhere: always ask, allow or deny a command or path pattern (`docker compose * restart`, `/etc/nginx/*`). Blocked commands stay blocked, read-only hosts stay read-only, and allow rules never match chained commands. [try:agents]
+- **read_file.** Agents can read files with line numbers, page by page. Files that may hold secrets (private keys, .env, /etc/shadow, cloud credentials) need your approval, and so do commands that read them.
+- **upload_file.** Agents can upload files they send, or files from your computer (always asks first). Missing folders are created, existing files are backed up, and the SHA-256 is checked after upload.
+
+## 0.5.3 — 2026-12-02
+
+### Fixed
+
+- "Trust and connect" on a first connection now works even when ~/.ssh/known_hosts has lines Termly can't read (hashed, wildcard, @cert-authority or unusual key types); before, the prompt came back again and again.
+- If a host key check fails for another reason, Termly now shows the reason instead of repeating the prompt.
+
+## 0.5.2 — 2026-12-02
+
+### Fixed
+
+- Dragging hosts between folders now works on Windows (the window no longer swallows drag events).
+- The installer now tells Windows to refresh cached icons, so the new Termly logo shows in the taskbar and Start menu after an update.
+- Releases are published only after every platform is uploaded, so macOS no longer sees "None of the fallback platforms were found" while a release is still building.
+
+## 0.5.1 — 2026-12-02
+
+### Fixed
+
+- "Could not listen on 127.0.0.1:47821" on Windows: Termly now runs as a single instance (opening it again brings the existing window forward), waits for a closing copy to free the port, and if another program owns the port it switches to a free one and tells you to copy the agent setup again.
+
+## 0.5.0 — 2026-12-02
+
+### New
+
+- **Folders.** Create, rename and remove folders in the host list, drag hosts between them, or use "Move to folder" in the right-click menu. A "Folder" field in the host editor, and a + button to add a host straight into a folder.
+- **Right-click menu on hosts.** Open a terminal, test, edit, move or delete.
+
+### Improved
+
+- New logo: a lowercase "t" with a blinking cursor.
+- Agents see each host's folder, so you can say "check every server in Production".
+
+## 0.4.0 — 2026-12-02
+
+### New
+
+- **AI agents (MCP).** Agents can work on your servers through Termly. "Connect an agent" sets up Claude Code, Claude Desktop and Cursor in one click; agents see host aliases only, never addresses, keys or passwords. [try:agents]
+- **Read tools.** System overview, disk usage, processes, services, logs, network, HTTP timing check, Docker containers and logs.
+- **Change tools.** Run a command, write a file, restart a service or container.
+- **Approvals.** A popup with the agent's reason: edit a command before it runs, or see a diff before a file is written (the old file is backed up). Risky commands always ask, even on "auto" hosts; catastrophic ones are refused.
+- **AI activity panel.** `Ctrl+Shift+A` opens it, with search, a persistent audit log, and a kill switch that stops everything at once. [try:activity]
+- **Command palette and shortcuts.** `Ctrl+K` palette, `Ctrl+W` close tab, `Ctrl+T` quick-open a terminal, `Ctrl+Tab` / `Ctrl+1` switch tabs, `Ctrl+,` settings, `Ctrl+=` / `Ctrl+-` font size, `Ctrl+Shift+C` / `Ctrl+Shift+V` copy and paste, and `Ctrl+C` copies when text is selected. [try:palette]
+
+## 0.2.3 — 2026-12-02
+
+### New
+
+- **Color schemes.** Settings (gear icon, top right) lets you pick one: Match app, Termly Dark/Light, Tokyo Night, Catppuccin Mocha, One Dark, Dracula, Nord, GitHub Light, Solarized Light. [try:settings]
+- Font size and cursor style (bar, block, underline) are adjustable and apply to open tabs instantly.
+
+### Improved
+
+- New terminal colors: a full 16-color palette tuned to match Termly, so `ls`, git and prompts look crisp in both dark and light themes.
+
+## 0.2.2 — 2026-12-02
+
+### Improved
+
+- Faster terminal: keystrokes are sent immediately instead of being held back by TCP batching (Nagle), so typing over SSH feels like a native terminal.
+- Fast typing and pastes keep their exact order.
+
+## 0.2.1 — 2026-12-02
+
+### Improved
+
+- Update prompts now appear on their own: Termly checks at startup, every 30 minutes and when you return to the window.
+- "Later" hides an update for 12 hours instead of skipping that version for good.
+
+## 0.2.0 — 2026-12-02
+
+### New
+
+- **SSH terminals.** Double-click a host (or the terminal icon) to open an interactive shell in a tab, with resize and reconnect.
+- "Browse…" button to pick a private key file, including keys under \\wsl.localhost.
+
+### Improved
+
+- On Windows, keys that live only in WSL (~/.ssh inside your distro) are tried automatically when the Windows keys are refused.
+
+## 0.1.2 — 2026-12-02
+
+### New
+
+- **Test connection.** Check any host from the editor or the host list, with latency, login method and server OS.
+- Server keys are verified against ~/.ssh/known_hosts; new servers show their fingerprint for you to confirm, and changed keys are blocked.
+
+### Improved
+
+- "Agent / default" login now works like ssh: ssh-agent or Pageant first, then ~/.ssh/id_ed25519, id_ecdsa, id_rsa.
+
+## 0.1.1 — 2026-12-02
+
+### New
+
+- **Hosts.** Add, edit and delete servers; passwords and key passphrases are kept in the OS keychain. [try:new-host]
+- Import hosts from ~/.ssh/config in one click. [try:import]
+- Per-host AI agent access level: read-only, ask or auto.
+- Automatic updates: Termly checks GitHub Releases and installs new versions in one click.
+
+## 0.1.0 — 2026-12-01
+
+### New
+
+- First development build.

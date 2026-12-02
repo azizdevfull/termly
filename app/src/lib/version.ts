@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import releaseNotes from "../../release-notes.md?raw";
+import { CHANGELOG, plain } from "@/lib/changelog";
+import { useTabs } from "@/lib/tabs";
 
 const LAST_KEY = "termly.lastVersion";
 
@@ -18,9 +19,18 @@ export function useAppVersion(): string | null {
         try {
           const last = localStorage.getItem(LAST_KEY);
           if (last && last !== v) {
+            const changes =
+              CHANGELOG.find((r) => r.version === v)?.changes ?? [];
             toast.success(`Termly updated to ${v}`, {
-              description: releaseNotes.replace(/^- /gm, "• ").trim(),
+              description: changes
+                .slice(0, 4)
+                .map((c) => `• ${plain(c.text)}`)
+                .join("\n"),
               duration: 12000,
+              action: {
+                label: "What's new",
+                onClick: () => useTabs.getState().openWhatsNew(),
+              },
             });
           }
           localStorage.setItem(LAST_KEY, v);

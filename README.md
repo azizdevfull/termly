@@ -112,7 +112,7 @@ the `TAURI_SIGNING_PRIVATE_KEY` secret).
 
 ```sh
 node scripts/bump-version.mjs 0.2.0   # sets app + Cargo versions
-# edit app/release-notes.md (shown in the update prompt)
+# add a "## X.Y.Z — date" section on top of CHANGELOG.md (release notes, update prompt, What's new page)
 git commit -am "Release 0.2.0"
 git tag v0.2.0 && git push origin main v0.2.0
 ```

@@ -1,4 +1,11 @@
-import { Columns2, Home, Radio, SquareTerminal, X } from "lucide-react";
+import {
+  Columns2,
+  Home,
+  Radio,
+  Sparkles,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { tabTitle, useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +20,13 @@ export function TabBar() {
         {tabs.map((t) => {
           const split = t.kind === "terminal" && t.panes.length > 1;
           const Icon =
-            t.kind === "welcome" ? Home : split ? Columns2 : SquareTerminal;
+            t.kind === "welcome"
+              ? Home
+              : t.kind === "whats-new"
+                ? Sparkles
+                : split
+                  ? Columns2
+                  : SquareTerminal;
           const isActive = t.id === active;
           const title = tabTitle(t);
           return (
@@ -39,6 +52,7 @@ export function TabBar() {
                 className={cn(
                   "size-3.5 shrink-0",
                   t.kind === "terminal" && "text-emerald-500",
+                  t.kind === "whats-new" && "text-primary",
                 )}
               />
               <span className="truncate">{title}</span>
@@ -48,7 +62,7 @@ export function TabBar() {
                   aria-label="Broadcast on"
                 />
               )}
-              {t.kind === "terminal" ? (
+              {t.kind !== "welcome" ? (
                 <button
                   type="button"
                   aria-label={`Close ${title}`}

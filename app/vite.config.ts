@@ -14,5 +14,12 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**"] },
+    // The "What's new" page imports ../CHANGELOG.md.
+    fs: {
+      allow: [
+        import.meta.dirname,
+        path.resolve(import.meta.dirname, "../CHANGELOG.md"),
+      ],
+    },
   },
 });

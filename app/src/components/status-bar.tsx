@@ -2,7 +2,7 @@ import { Activity } from "lucide-react";
 import { Tooltip } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
-import { checkForUpdates } from "@/lib/updater";
+import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 export function StatusBar({ version }: { version: string | null }) {
@@ -55,19 +55,18 @@ export function StatusBar({ version }: { version: string | null }) {
           {status?.running ? "MCP on" : "MCP off"}
         </button>
       </Tooltip>
-      {version ? (
-        <Tooltip content="Check for updates" side="top">
-          <button
-            type="button"
-            onClick={() => void checkForUpdates(true)}
-            className="rounded px-1 hover:bg-accent hover:text-foreground"
-          >
-            v{version}
-          </button>
-        </Tooltip>
-      ) : (
-        <span className="opacity-50">dev</span>
-      )}
+      <Tooltip content="What's new" side="top">
+        <button
+          type="button"
+          onClick={() => useTabs.getState().openWhatsNew()}
+          className={cn(
+            "rounded px-1 hover:bg-accent hover:text-foreground",
+            !version && "opacity-50",
+          )}
+        >
+          {version ? `v${version}` : "dev"}
+        </button>
+      </Tooltip>
     </div>
   );
 }

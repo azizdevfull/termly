@@ -25,6 +25,7 @@ import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
+import { WhatsNew } from "@/views/whats-new";
 
 export function App() {
   const { theme, toggle } = useTheme();
@@ -91,6 +92,8 @@ export function App() {
                   >
                     {t.kind === "welcome" ? (
                       <Welcome />
+                    ) : t.kind === "whats-new" ? (
+                      <WhatsNew version={version} />
                     ) : (
                       <TabView
                         tab={t}

@@ -55,6 +55,17 @@ mkdir -p "$dest" || fail "could not create $dest."
 [ -w "$dest" ] || fail "$dest is not writable. Set TERMLY_INSTALL_DIR to another folder."
 app="$dest/Termly.app"
 
+# Nothing to download when this version is already there.
+installed="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)"
+if [ "$installed" = "$version" ] && [ "${TERMLY_FORCE:-}" != "1" ]; then
+  say "Termly $version is already installed in $app. Nothing to do."
+  say "(To reinstall it: curl -fsSL .../install.sh | TERMLY_FORCE=1 sh)"
+  exit 0
+fi
+if [ -n "$installed" ]; then
+  say "Installed: $installed. Installing: $version."
+fi
+
 # The app cannot be replaced while it runs.
 if pgrep -f "$app/Contents/MacOS/" >/dev/null 2>&1; then
   fail "Termly is running. Quit it (Cmd+Q) and run this command again."

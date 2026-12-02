@@ -24,7 +24,8 @@ irm https://raw.githubusercontent.com/azizdevfull/termly/main/install.ps1 | iex
 
 Both install the latest release without admin rights; run again to update. Pin a
 version with `TERMLY_VERSION=0.7.0` (macOS) or `$env:TERMLY_VERSION = '0.7.0'`
-(Windows). Installers are also on the
+(Windows). If that version is already installed, nothing is downloaded
+(`TERMLY_FORCE=1` reinstalls it). Installers are also on the
 [Releases](https://github.com/azizdevfull/termly/releases) page, and the app
 updates itself after that.
 

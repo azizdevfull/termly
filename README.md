@@ -48,6 +48,9 @@ cargo test --workspace
 cd app && npm run lint && npm run format:check && npm run build
 ```
 
+On Linux/WSL without GTK/WebKit packages, `./scripts/check-app-linux.sh`
+type-checks the Tauri crate (it cannot build the app).
+
 ## License
 
 [Apache-2.0](LICENSE)

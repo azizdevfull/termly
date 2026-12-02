@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
+use termly_core::ssh::{self, Credentials, KnownHosts, Target, TestOutcome};
 use termly_core::{
     AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, secret_key, ssh_config,
 };

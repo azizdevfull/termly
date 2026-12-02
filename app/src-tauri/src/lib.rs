@@ -15,8 +15,11 @@ pub fn run_mcp_bridge() -> i32 {
     mcp::run_bridge()
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
         // First, so a second launch only brings the running window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -26,7 +29,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_process::init());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
@@ -38,9 +42,10 @@ pub fn run() {
             app.manage(sessions::Sessions::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
-                secrets: Box::new(secrets::KeychainSecrets),
+                secrets: secrets::store(&data),
                 home,
                 known_hosts,
+                keys_dir: data.join("keys"),
             });
             app.manage(mcp::McpState::new(app.handle(), &data)?);
             mcp::McpState::spawn_background(app.handle().clone());
@@ -53,6 +58,7 @@ pub fn run() {
             hosts::hosts_move,
             hosts::ssh_config_import,
             hosts::host_test,
+            hosts::key_import,
             sessions::session_open,
             sessions::session_write,
             sessions::session_resize,

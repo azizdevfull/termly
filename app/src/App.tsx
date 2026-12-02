@@ -26,8 +26,20 @@ import { cn } from "@/lib/utils";
 import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 import { WhatsNew } from "@/views/whats-new";
+import { MobileApp } from "@/views/mobile";
+import { isMobile } from "@/lib/platform";
 
 export function App() {
+  return isMobile ? <PhoneApp /> : <DesktopApp />;
+}
+
+function PhoneApp() {
+  const { theme, toggle } = useTheme();
+  const version = useAppVersion();
+  return <MobileApp theme={theme} onToggleTheme={toggle} version={version} />;
+}
+
+function DesktopApp() {
   const { theme, toggle } = useTheme();
   const version = useAppVersion();
   const tabs = useTabs((s) => s.tabs);

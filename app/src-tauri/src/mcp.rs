@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+use tauri::{AppHandle, Emitter, Manager, State};
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
 use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
@@ -164,11 +164,13 @@ impl AppBackend {
     }
 
     fn bring_to_front(&self) {
+        // Phones have no window to raise, and no agents connect there.
+        #[cfg(desktop)]
         if let Some(w) = self.app.get_webview_window("main") {
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
-            let _ = w.request_user_attention(Some(UserAttentionType::Critical));
+            let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
         }
     }
 }
@@ -375,6 +377,10 @@ impl McpState {
 
     /// Starts the server if it was on last time, and prunes idle SSH connections.
     pub fn spawn_background(app: AppHandle) {
+        // Agents run on a computer; the phone app is an SSH client only.
+        if cfg!(mobile) {
+            return;
+        }
         tauri::async_runtime::spawn(async move {
             let state = app.state::<McpState>();
             if lock(&state.config).enabled {

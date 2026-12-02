@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Eye, EyeOff, Loader2, Plug, Server } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { folderNames } from "@/lib/folders";
+import { isMobile } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 type AuthKind = AuthMethod["kind"];
@@ -55,7 +56,8 @@ const blank: Form = {
   address: "",
   port: "22",
   user: "root",
-  authKind: "private-key",
+  // Phones have no ~/.ssh, so a password is the usual start there.
+  authKind: isMobile ? "password" : "private-key",
   keyPath: "~/.ssh/id_ed25519",
   tags: "",
   folder: "",
@@ -81,7 +83,8 @@ function fromHost(h: Host): Form {
 const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
   { value: "private-key", label: "Private key" },
   { value: "password", label: "Password" },
-  { value: "agent", label: "Agent / default" },
+  // No ssh-agent or ~/.ssh keys on a phone.
+  ...(isMobile ? [] : [{ value: "agent" as const, label: "Agent / default" }]),
 ];
 
 const PERMISSION_OPTIONS: {
@@ -106,9 +109,32 @@ const PERMISSION_OPTIONS: {
   },
 ];
 
+/**
+ * Phones have no ~/.ssh: the picked file is copied into the app and that
+ * copy's path is used.
+ */
+function importKeyFile(): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      file
+        .text()
+        .then((content) =>
+          invoke<string>("key_import", { name: file.name, content }),
+        )
+        .then(resolve, reject);
+    };
+    input.click();
+  });
+}
+
 /** File picker opening in ~/.ssh; WSL keys are under \\wsl.localhost. */
 async function pickKeyFile(): Promise<string | null> {
   if (!isTauri()) return null;
+  if (isMobile) return importKeyFile();
   const [{ open }, { homeDir, join }] = await Promise.all([
     import("@tauri-apps/plugin-dialog"),
     import("@tauri-apps/api/path"),
@@ -317,7 +343,9 @@ function HostForm({ editing }: { editing: Host | null }) {
             {editing ? `Edit ${editing.alias}` : "New host"}
           </DialogTitle>
           <DialogDescription>
-            Passwords and passphrases go to the OS keychain, never to agents.
+            {isMobile
+              ? "Passwords and passphrases stay in this app's private storage."
+              : "Passwords and passphrases go to the OS keychain, never to agents."}
           </DialogDescription>
         </div>
       </DialogHeader>
@@ -382,7 +410,11 @@ function HostForm({ editing }: { editing: Host | null }) {
                   <Input
                     value={form.keyPath}
                     onChange={(e) => set("keyPath", e.target.value)}
-                    placeholder="~/.ssh/id_ed25519"
+                    placeholder={
+                      isMobile
+                        ? "Tap Browse to import a key"
+                        : "~/.ssh/id_ed25519"
+                    }
                     className="font-mono text-xs"
                   />
                   <Button
@@ -393,6 +425,10 @@ function HostForm({ editing }: { editing: Host | null }) {
                     onClick={() =>
                       void pickKeyFile().then(
                         (path) => path && set("keyPath", path),
+                        (e: unknown) =>
+                          toast.error("Could not use that key", {
+                            description: String(e),
+                          }),
                       )
                     }
                   >
@@ -488,15 +524,18 @@ function HostForm({ editing }: { editing: Host | null }) {
           </Field>
         </div>
 
-        <div className="rounded-lg border bg-muted/30 p-3">
-          <Field label="AI agent access" hint={permissionHint}>
-            <Segmented
-              value={form.permission}
-              options={PERMISSION_OPTIONS}
-              onChange={(v) => set("permission", v)}
-            />
-          </Field>
-        </div>
+        {/* Agents connect to Termly on a computer, not on a phone. */}
+        {!isMobile && (
+          <div className="rounded-lg border bg-muted/30 p-3">
+            <Field label="AI agent access" hint={permissionHint}>
+              <Segmented
+                value={form.permission}
+                options={PERMISSION_OPTIONS}
+                onChange={(v) => set("permission", v)}
+              />
+            </Field>
+          </div>
+        )}
         <TestResult
           test={test}
           onTrust={(fp, replace) => void runTest(fp, replace)}

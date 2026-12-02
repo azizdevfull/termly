@@ -15,9 +15,64 @@ pub struct AppState {
     pub secrets: Box<dyn SecretStore>,
     pub home: Option<PathBuf>,
     pub known_hosts: Arc<KnownHosts>,
+    /// Private keys imported into the app (phones have no ~/.ssh).
+    pub keys_dir: PathBuf,
 }
 
 type CmdResult<T> = Result<T, String>;
+
+/// Largest private key file accepted by `key_import`.
+const MAX_KEY_SIZE: usize = 64 * 1024;
+
+/// Saves a private key the user picked into the app's own folder and
+/// returns its path, for the host's "Private key" field.
+#[tauri::command]
+pub fn key_import(state: State<'_, AppState>, name: String, content: String) -> CmdResult<String> {
+    if content.len() > MAX_KEY_SIZE {
+        return Err("That file is too large to be a private key".into());
+    }
+    if !content.contains("PRIVATE KEY-----") {
+        return Err("That file is not a private key (expected an OpenSSH or PEM key)".into());
+    }
+    let stem: String = Path::new(&name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("key")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .take(60)
+        .collect();
+    let stem = if stem.is_empty() || stem.starts_with('.') {
+        format!("key{stem}")
+    } else {
+        stem
+    };
+    std::fs::create_dir_all(&state.keys_dir).map_err(|e| e.to_string())?;
+    let mut path = state.keys_dir.join(&stem);
+    for n in 2.. {
+        if !path.exists() {
+            break;
+        }
+        path = state.keys_dir.join(format!("{stem}-{n}"));
+    }
+    write_private(&path, content.as_bytes()).map_err(|e| format!("could not save the key: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Writes a file only the current user can read.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
 
 /// Host as the UI sees it: no secret values, only whether one is stored.
 #[derive(Serialize)]

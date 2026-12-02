@@ -7,6 +7,7 @@ import { Loader2, Pencil, RotateCw, WifiOff, X } from "lucide-react";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { useHosts } from "@/lib/hosts";
+import { applyModifiers } from "@/lib/keybar";
 import {
   bindPane,
   closeSession,
@@ -125,7 +126,9 @@ export function TerminalView({
       return true;
     });
 
-    const input = term.onData((data) => {
+    const input = term.onData((typed) => {
+      // Ctrl/Alt armed on the phone key bar apply to the next key.
+      const data = applyModifiers(typed);
       const tab = useTabs.getState().tabs.find((t) => t.id === tabId);
       if (tab?.kind === "terminal" && tab.broadcast) {
         sendToPanes(

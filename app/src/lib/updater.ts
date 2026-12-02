@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { toast } from "sonner";
+import { isMobile } from "@/lib/platform";
 
 const SNOOZE_KEY = "termly.updater.snooze";
 /** "Later" hides an update for this long, then Termly asks again. */
@@ -42,7 +43,8 @@ let lastCheck = 0;
  * so a running app learns about releases published after it started.
  */
 export function startAutoUpdates(): () => void {
-  if (!isTauri()) return () => {};
+  // Phones get new versions as a new APK, not through the updater.
+  if (!isTauri() || isMobile) return () => {};
   const run = () => void checkForUpdates(false);
   const startup = window.setTimeout(run, STARTUP_DELAY_MS);
   const interval = window.setInterval(run, INTERVAL_MS);
@@ -64,6 +66,11 @@ export function startAutoUpdates(): () => void {
 export async function checkForUpdates(manual = false): Promise<void> {
   if (!isTauri()) {
     if (manual) toast.info("Updates are available in the desktop app.");
+    return;
+  }
+  if (isMobile) {
+    if (manual)
+      toast.info("Install the newest APK from GitHub Releases to update.");
     return;
   }
   const [{ check }, { getVersion }] = await Promise.all([

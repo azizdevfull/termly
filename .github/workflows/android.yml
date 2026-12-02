@@ -1,0 +1,81 @@
+name: Android
+
+# Experimental phone app: builds a signed APK from the `android` branch.
+# The APK is attached to the run as an artifact, not published as a release.
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Frontend install
+        working-directory: app
+        run: npm ci
+
+      - name: Build APK
+        working-directory: app
+        run: npx tauri android build --apk --target aarch64
+
+      # Gradle leaves the release APK unsigned; sign it with the project key so
+      # later builds install over earlier ones.
+      - name: Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets"
+            exit 1
+          fi
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          unsigned="$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -n 1)"
+          [ -n "$unsigned" ] || { echo "::error::No unsigned APK found"; exit 1; }
+          version="$(node -p "require('./app/package.json').version")"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/termly.jks"
+          "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          mkdir -p dist
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/termly.jks" --ks-key-alias termly \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "dist/Termly_${version}_arm64.apk" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify "dist/Termly_${version}_arm64.apk"
+          rm -f "$RUNNER_TEMP/termly.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termly-android
+          path: dist/*.apk
+          if-no-files-found: error

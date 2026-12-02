@@ -1,0 +1,6 @@
+{
+  "identifier": "dev.termly.app",
+  "bundle": {
+    "createUpdaterArtifacts": false
+  }
+}

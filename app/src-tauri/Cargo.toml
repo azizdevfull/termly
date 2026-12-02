@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# generate_context! emits serde_json code for the plugins config.
+serde_json.workspace = true
 
 [lints]
 workspace = true

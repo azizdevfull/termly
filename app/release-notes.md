@@ -1,3 +1,2 @@
-- Dragging hosts between folders now works on Windows (the window no longer swallows drag events)
-- The installer now tells Windows to refresh cached icons, so the new Termly logo shows in the taskbar and Start menu after an update
-- Releases are published only after every platform is uploaded, so macOS no longer sees "None of the fallback platforms were found" while a release is still building
+- "Trust and connect" on a first connection now works even when ~/.ssh/known_hosts has lines Termly can't read (hashed, wildcard, @cert-authority or unusual key types); before, the prompt came back again and again
+- If a host key check fails for another reason, Termly now shows the reason instead of repeating the prompt

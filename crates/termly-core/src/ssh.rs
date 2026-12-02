@@ -97,6 +97,8 @@ enum KeyVerdict {
         fingerprint: String,
         algorithm: String,
     },
+    /// Trust could not be decided, e.g. a known_hosts file was unreadable.
+    Failed(String),
 }
 
 pub struct Verifier {
@@ -112,16 +114,103 @@ fn fingerprint(key: &PublicKey) -> String {
 }
 
 /// `Ok(Some(true))` match, `Ok(Some(false))` changed, `Ok(None)` not recorded.
+/// Whether `name` matches one known_hosts host pattern: plain, wildcard
+/// (`*`, `?`) or hashed (`|1|salt|hash`).
+fn pattern_matches(name: &str, pattern: &str) -> bool {
+    if let Some(rest) = pattern.strip_prefix("|1|") {
+        use hmac::{Hmac, KeyInit, Mac};
+        let mut parts = rest.split('|');
+        let (Some(salt), Some(hash)) = (parts.next(), parts.next()) else {
+            return false;
+        };
+        let decode = |s: &str| data_encoding::BASE64.decode(s.as_bytes()).ok();
+        let (Some(salt), Some(hash)) = (decode(salt), decode(hash)) else {
+            return false;
+        };
+        let Ok(mac) = <Hmac<sha1::Sha1> as KeyInit>::new_from_slice(&salt) else {
+            return false;
+        };
+        return mac
+            .chain_update(name.as_bytes())
+            .verify_slice(&hash)
+            .is_ok();
+    }
+    glob(name.as_bytes(), pattern.to_ascii_lowercase().as_bytes())
+}
+
+fn glob(name: &[u8], pattern: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some((b'*', rest)) => (0..=name.len()).any(|i| glob(&name[i..], rest)),
+        Some((b'?', rest)) => !name.is_empty() && glob(&name[1..], rest),
+        Some((c, rest)) => name.first() == Some(c) && glob(&name[1..], rest),
+    }
+}
+
+/// Whether a comma-separated host field matches; `!pattern` excludes.
+fn hosts_match(name: &str, field: &str) -> bool {
+    let mut matched = false;
+    for pattern in field.split(',') {
+        if let Some(negated) = pattern.strip_prefix('!') {
+            if pattern_matches(name, negated) {
+                return false;
+            }
+        } else if pattern_matches(name, pattern) {
+            matched = true;
+        }
+    }
+    matched
+}
+
+/// Looks the server up in a known_hosts file: `Some(true)` trusted,
+/// `Some(false)` a different key or a revoked one is on record, `None` not
+/// listed. Lines that cannot be parsed are skipped, as OpenSSH does.
 fn lookup(path: &Path, host: &str, port: u16, key: &PublicKey) -> Result<Option<bool>, String> {
-    if !path.exists() {
-        return Ok(None);
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("could not read {}: {e}", path.display())),
+    };
+    let host = host.to_ascii_lowercase();
+    let name = if port == 22 {
+        host
+    } else {
+        format!("[{host}]:{port}")
+    };
+    let mut verdict = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut fields = line.split_whitespace();
+        let mut first = fields.next();
+        let marker = first.filter(|f| f.starts_with('@'));
+        if marker.is_some() {
+            first = fields.next();
+        }
+        let (Some(hosts), Some(_), Some(blob)) = (first, fields.next(), fields.next()) else {
+            continue;
+        };
+        if !hosts_match(&name, hosts) {
+            continue;
+        }
+        let Ok(recorded) = keys::parse_public_key_base64(blob) else {
+            continue;
+        };
+        match marker {
+            None => {}
+            Some("@revoked") if recorded == *key => return Ok(Some(false)),
+            Some(_) => continue,
+        }
+        if recorded == *key {
+            return Ok(Some(true));
+        }
+        if recorded.algorithm() == key.algorithm() {
+            verdict = Some(false);
+        }
     }
-    match keys::check_known_hosts_path(host, port, key, path) {
-        Ok(true) => Ok(Some(true)),
-        Ok(false) => Ok(None),
-        Err(keys::Error::KeyChanged { .. }) => Ok(Some(false)),
-        Err(e) => Err(format!("could not read {}: {e}", path.display())),
-    }
+    Ok(verdict)
 }
 
 impl Verifier {
@@ -179,10 +268,8 @@ impl client::Handler for Verifier {
             }
         };
         // An unreadable known_hosts file must not turn into "trusted".
-        let verdict = self.decide(&key).unwrap_or_else(|_| KeyVerdict::Unknown {
-            fingerprint: fingerprint(&key),
-            algorithm: key.algorithm().to_string(),
-        });
+        // An unreadable file never turns into "trusted"; the user sees why.
+        let verdict = self.decide(&key).unwrap_or_else(KeyVerdict::Failed);
         let trusted = verdict == KeyVerdict::Trusted;
         *self.verdict.lock().unwrap_or_else(|e| e.into_inner()) = Some(verdict);
         Ok(trusted)
@@ -322,6 +409,7 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
                     fingerprint,
                     algorithm,
                 },
+                Some(KeyVerdict::Failed(why)) => error(format!("host key check failed: {why}")),
                 _ => error(e.to_string()),
             });
         }
@@ -644,6 +732,61 @@ mod tests {
             accept_fingerprint: accept,
             verdict: Arc::default(),
         }
+    }
+
+    #[test]
+    fn unparsable_and_unrelated_lines_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let fp = fingerprint(&key(KEY_A));
+        let lines = format!(
+            "@cert-authority *.example.com ssh-ed25519 {KEY_B}\n\
+             example.com ecdsa-sha2-nistp256 not-base64!!\n\
+             example.com sk-ssh-ed25519@openssh.com AAAAgarbage\n\
+             other.org ssh-ed25519 {KEY_B}\n"
+        );
+        let v = verifier(dir.path(), Some(&lines), Some(fp));
+        assert_eq!(v.decide(&key(KEY_A)), Ok(KeyVerdict::Trusted));
+        assert!(dir.path().join("termly").join("known_hosts").exists());
+    }
+
+    #[test]
+    fn hashed_wildcard_and_port_entries_match() {
+        // `ssh-keygen -H` style entry for example.com, salt "salt-salt-salt-salt!".
+        use hmac::{Hmac, KeyInit, Mac};
+        let salt = b"salt-salt-salt-salt!";
+        let mac = <Hmac<sha1::Sha1> as KeyInit>::new_from_slice(salt)
+            .unwrap()
+            .chain_update(b"example.com")
+            .finalize()
+            .into_bytes();
+        let b64 = |b: &[u8]| data_encoding::BASE64.encode(b);
+        let hashed = format!("|1|{}|{} ssh-ed25519 {KEY_A}\n", b64(salt), b64(&mac));
+        let dir = tempfile::tempdir().unwrap();
+        let v = verifier(dir.path(), Some(&hashed), None);
+        assert_eq!(v.decide(&key(KEY_A)), Ok(KeyVerdict::Trusted));
+
+        assert!(hosts_match(
+            "api.example.com",
+            "*.example.com,!db.example.com"
+        ));
+        assert!(!hosts_match(
+            "db.example.com",
+            "*.example.com,!db.example.com"
+        ));
+        assert!(hosts_match("[h.io]:2222", "[h.io]:2222"));
+        assert!(!hosts_match("h.io", "[h.io]:2222"));
+    }
+
+    #[test]
+    fn revoked_key_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let fp = fingerprint(&key(KEY_A));
+        let lines = format!("@revoked * ssh-ed25519 {KEY_A}\n");
+        let v = verifier(dir.path(), Some(&lines), Some(fp));
+        assert!(matches!(
+            v.decide(&key(KEY_A)),
+            Ok(KeyVerdict::Changed { .. })
+        ));
     }
 
     #[test]

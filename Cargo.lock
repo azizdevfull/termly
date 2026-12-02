@@ -5092,7 +5092,7 @@ dependencies = [
 
 [[package]]
 name = "termly-app"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "keyring",
  "serde",
@@ -5110,11 +5110,14 @@ dependencies = [
 
 [[package]]
 name = "termly-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
+ "data-encoding",
+ "hmac",
  "russh",
  "serde",
  "serde_json",
+ "sha1",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5123,7 +5126,7 @@ dependencies = [
 
 [[package]]
 name = "termly-mcp"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "axum",
  "regex",

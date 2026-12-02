@@ -1,0 +1,671 @@
+//! Tool catalogue. Read-only tools run fixed commands; agent input only
+//! fills validated, shell-quoted slots, so it cannot change what runs.
+
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+
+use crate::policy::{Risk, ToolKind, classify_command, classify_write};
+
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(300);
+/// Largest file `write_file` accepts.
+pub const MAX_WRITE_BYTES: usize = 512 * 1024;
+
+/// Static description of a tool.
+pub struct ToolDef {
+    pub name: &'static str,
+    pub kind: ToolKind,
+    pub description: &'static str,
+    schema: fn() -> Value,
+}
+
+const HOST_DOC: &str = "Host alias from list_hosts";
+const REASON_DOC: &str = "Why you need this; shown to the user when they approve";
+
+fn host_only() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "host": { "type": "string", "description": HOST_DOC } },
+        "required": ["host"],
+        "additionalProperties": false
+    })
+}
+
+pub static TOOLS: &[ToolDef] = &[
+    ToolDef {
+        name: "list_hosts",
+        kind: ToolKind::ReadOnly,
+        description: "List the servers you can reach through Termly, with their access level. \
+            read-only: only read tools; ask: changes need the user's approval; \
+            auto: changes run unless risky. Call this first.",
+        schema: || json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+    },
+    ToolDef {
+        name: "system_overview",
+        kind: ToolKind::ReadOnly,
+        description: "OS, uptime and load, CPU count, memory, disks, top processes and failed \
+            systemd units in one call. Start here when diagnosing a server.",
+        schema: host_only,
+    },
+    ToolDef {
+        name: "disk_usage",
+        kind: ToolKind::ReadOnly,
+        description: "Filesystem usage and inodes. With `path`, also the largest entries \
+            directly under that directory.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "path": { "type": "string", "description": "Absolute directory to break down" }
+                },
+                "required": ["host"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "processes",
+        kind: ToolKind::ReadOnly,
+        description: "Top processes by CPU or memory.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "sort_by": { "type": "string", "enum": ["cpu", "memory"], "default": "cpu" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
+                },
+                "required": ["host"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "service_status",
+        kind: ToolKind::ReadOnly,
+        description: "systemd status and recent log lines of one service, or without `service` \
+            the running and failed services.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "service": { "type": "string", "description": "Unit name, e.g. nginx or php8.3-fpm" }
+                },
+                "required": ["host"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "read_logs",
+        kind: ToolKind::ReadOnly,
+        description: "Last lines of a log. `source` is `journal` (systemd journal, optionally \
+            for one `unit`) or an absolute path to a file under /var/log or ending in .log. \
+            `grep` keeps only lines containing that text (case-insensitive).",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "source": { "type": "string", "description": "`journal` or an absolute log file path" },
+                    "unit": { "type": "string", "description": "systemd unit, journal only" },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 },
+                    "grep": { "type": "string", "description": "Plain text filter" }
+                },
+                "required": ["host", "source"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "network",
+        kind: ToolKind::ReadOnly,
+        description: "Listening ports with their processes, and a socket summary.",
+        schema: host_only,
+    },
+    ToolDef {
+        name: "http_check",
+        kind: ToolKind::ReadOnly,
+        description: "Requests a URL from the server itself with curl and reports the status \
+            code and timing breakdown (DNS, connect, TLS, first byte, total).",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "url": { "type": "string", "description": "http:// or https:// URL" }
+                },
+                "required": ["host", "url"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "docker_ps",
+        kind: ToolKind::ReadOnly,
+        description: "Docker containers (including stopped ones) and their resource usage.",
+        schema: host_only,
+    },
+    ToolDef {
+        name: "docker_logs",
+        kind: ToolKind::ReadOnly,
+        description: "Last log lines of a Docker container.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "container": { "type": "string", "description": "Container name or ID" },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+                },
+                "required": ["host", "container"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "run_command",
+        kind: ToolKind::Mutating,
+        description: "Runs a shell command on the host as its configured user. On `ask` hosts \
+            the user approves (and may edit) every command; risky commands always need \
+            approval; catastrophic ones are refused. Prefer the read tools for diagnosis.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "command": { "type": "string", "description": "POSIX shell command" },
+                    "reason": { "type": "string", "description": REASON_DOC },
+                    "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 300, "default": 30 }
+                },
+                "required": ["host", "command", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "write_file",
+        kind: ToolKind::Mutating,
+        description: "Writes a whole text file. The user sees a diff before approving, and the \
+            previous version is kept next to it as <path>.termly-bak-<timestamp>.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "path": { "type": "string", "description": "Absolute file path" },
+                    "content": { "type": "string", "description": "Full new file content" },
+                    "reason": { "type": "string", "description": REASON_DOC }
+                },
+                "required": ["host", "path", "content", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "restart_service",
+        kind: ToolKind::Mutating,
+        description: "Restarts a systemd service (with sudo -n when the login user is not root) \
+            and shows its status afterwards.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "service": { "type": "string", "description": "Unit name" },
+                    "reason": { "type": "string", "description": REASON_DOC }
+                },
+                "required": ["host", "service", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "docker_restart",
+        kind: ToolKind::Mutating,
+        description: "Restarts a Docker container.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "container": { "type": "string", "description": "Container name or ID" },
+                    "reason": { "type": "string", "description": REASON_DOC }
+                },
+                "required": ["host", "container", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+];
+
+pub fn find(name: &str) -> Option<&'static ToolDef> {
+    TOOLS.iter().find(|t| t.name == name)
+}
+
+/// `tools/list` payload.
+pub fn list() -> Value {
+    let tools: Vec<Value> = TOOLS
+        .iter()
+        .map(|t| {
+            let read = t.kind == ToolKind::ReadOnly;
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "inputSchema": (t.schema)(),
+                "annotations": {
+                    "readOnlyHint": read,
+                    "destructiveHint": !read,
+                    "openWorldHint": true
+                }
+            })
+        })
+        .collect();
+    json!({ "tools": tools })
+}
+
+/// A validated call, ready for policy and execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub command: String,
+    pub stdin: Option<Vec<u8>>,
+    pub timeout: Duration,
+    pub risk: Risk,
+    pub reason: Option<String>,
+    /// For `write_file`: the target and new content, shown as a diff.
+    pub write: Option<(String, String)>,
+}
+
+/// Arguments of a call, with typed accessors that produce agent-readable errors.
+pub struct Args<'a>(&'a Map<String, Value>);
+
+impl<'a> Args<'a> {
+    pub fn new(map: &'a Map<String, Value>) -> Self {
+        Self(map)
+    }
+
+    pub fn str(&self, key: &str) -> Result<&'a str, String> {
+        self.opt_str(key)?
+            .ok_or_else(|| format!("missing required argument `{key}`"))
+    }
+
+    pub fn opt_str(&self, key: &str) -> Result<Option<&'a str>, String> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.as_str())),
+            Some(_) => Err(format!("`{key}` must be a string")),
+        }
+    }
+
+    pub fn int(&self, key: &str, default: u64, max: u64) -> Result<u64, String> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_u64()
+                .filter(|n| (1..=max).contains(n))
+                .ok_or_else(|| format!("`{key}` must be an integer from 1 to {max}")),
+        }
+    }
+}
+
+/// Single-quotes `s` for a POSIX shell.
+pub fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+fn no_control(key: &str, s: &str) -> Result<(), String> {
+    if s.chars().any(char::is_control) {
+        return Err(format!("`{key}` must not contain control characters"));
+    }
+    Ok(())
+}
+
+fn absolute_path(key: &str, s: &str) -> Result<(), String> {
+    no_control(key, s)?;
+    if !s.starts_with('/') || s.split('/').any(|part| part == "..") {
+        return Err(format!("`{key}` must be an absolute path without `..`"));
+    }
+    Ok(())
+}
+
+fn unit_name(key: &str, s: &str) -> Result<(), String> {
+    let ok = s.len() <= 128
+        && !s.starts_with('-')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@._:-\\".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("`{key}` is not a valid unit name"))
+    }
+}
+
+fn container_name(s: &str) -> Result<(), String> {
+    let ok = s.len() <= 128
+        && s.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err("`container` is not a valid container name or ID".into())
+    }
+}
+
+fn reason(args: &Args<'_>) -> Result<Option<String>, String> {
+    let r = args.str("reason")?;
+    no_control("reason", r.replace('\n', " ").as_str())?;
+    Ok(Some(r.chars().take(500).collect()))
+}
+
+/// Prefix for commands that need root when the login user is not root.
+fn sudo(is_root: bool) -> &'static str {
+    if is_root { "" } else { "sudo -n " }
+}
+
+/// Builds the command for a host tool. `list_hosts` is handled by the gateway.
+pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> {
+    let read = |command: String| Plan {
+        command,
+        stdin: None,
+        timeout: DEFAULT_TIMEOUT,
+        risk: Risk::Normal,
+        reason: None,
+        write: None,
+    };
+    let plan = match name {
+        "system_overview" => read(
+            "echo '== host'; hostname; uname -srm; grep -h '^PRETTY_NAME=' /etc/os-release 2>/dev/null; \
+             echo; echo '== uptime and load'; uptime; echo \"cpus: $(nproc 2>/dev/null)\"; \
+             echo; echo '== memory'; free -h 2>/dev/null; \
+             echo; echo '== disks'; df -hT -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null || df -h; \
+             echo; echo '== top processes by cpu'; ps -eo pid,user,pcpu,pmem,etime,comm --sort=-pcpu 2>/dev/null | head -n 9; \
+             echo; echo '== failed systemd units'; systemctl --failed --no-legend --plain --no-pager 2>/dev/null | head -n 20"
+                .into(),
+        ),
+        "disk_usage" => {
+            let mut cmd = "df -hT -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null || df -h; \
+                           echo; echo '== inodes'; df -i -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null"
+                .to_owned();
+            if let Some(path) = args.opt_str("path")? {
+                absolute_path("path", path)?;
+                cmd.push_str(&format!(
+                    "; echo; echo '== largest in {p}'; du -xh --max-depth=1 -- {q} 2>/dev/null | sort -rh | head -n 25",
+                    p = path.replace('\'', ""),
+                    q = quote(path)
+                ));
+            }
+            read(cmd)
+        }
+        "processes" => {
+            let key = match args.opt_str("sort_by")? {
+                None | Some("cpu") => "-pcpu",
+                Some("memory") => "-pmem",
+                Some(_) => return Err("`sort_by` must be `cpu` or `memory`".into()),
+            };
+            let limit = args.int("limit", 15, 50)?;
+            read(format!(
+                "ps -eo pid,ppid,user,pcpu,pmem,rss,etime,args --sort={key} 2>/dev/null | head -n {} | cut -c 1-220",
+                limit + 1
+            ))
+        }
+        "service_status" => match args.opt_str("service")? {
+            Some(service) => {
+                unit_name("service", service)?;
+                read(format!(
+                    "systemctl status --no-pager --full -n 30 -- {} 2>&1",
+                    quote(service)
+                ))
+            }
+            None => read(
+                "systemctl list-units --type=service --state=running,failed --no-pager --no-legend --plain 2>&1 | head -n 120"
+                    .into(),
+            ),
+        },
+        "read_logs" => {
+            let lines = args.int("lines", 100, 500)?;
+            let source = args.str("source")?;
+            let filter = match args.opt_str("grep")? {
+                Some(g) => {
+                    no_control("grep", g)?;
+                    format!(" | grep -i -F -e {} | tail -n {lines}", quote(g))
+                }
+                None => String::new(),
+            };
+            let scan = if filter.is_empty() { lines } else { 5000 };
+            if source == "journal" {
+                let unit = match args.opt_str("unit")? {
+                    Some(u) => {
+                        unit_name("unit", u)?;
+                        format!(" -u {}", quote(u))
+                    }
+                    None => String::new(),
+                };
+                read(format!(
+                    "journalctl --no-pager -o short-iso -n {scan}{unit} 2>&1{filter}"
+                ))
+            } else {
+                absolute_path("source", source)?;
+                if !(source.starts_with("/var/log/") || source.ends_with(".log")) {
+                    return Err(
+                        "`source` must be `journal`, a file under /var/log, or a path ending in .log"
+                            .into(),
+                    );
+                }
+                read(format!(
+                    "tail -n {scan} -- {} 2>&1{filter}",
+                    quote(source)
+                ))
+            }
+        }
+        "network" => read(
+            "(ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null) | head -n 80; echo; echo '== summary'; ss -s 2>/dev/null"
+                .into(),
+        ),
+        "http_check" => {
+            let url = args.str("url")?;
+            no_control("url", url)?;
+            if !(url.starts_with("http://") || url.starts_with("https://")) || url.len() > 2000 {
+                return Err("`url` must be an http:// or https:// URL".into());
+            }
+            read(format!(
+                "curl -sS -o /dev/null --max-time 20 -w 'status: %{{http_code}}\\nremote: %{{remote_ip}}\\ndns: %{{time_namelookup}}s\\nconnect: %{{time_connect}}s\\ntls: %{{time_appconnect}}s\\nfirst byte: %{{time_starttransfer}}s\\ntotal: %{{time_total}}s\\nsize: %{{size_download}} bytes\\n' -- {} 2>&1",
+                quote(url)
+            ))
+        }
+        "docker_ps" => read(format!(
+            "{s}docker ps -a --format 'table {{{{.Names}}}}\\t{{{{.Image}}}}\\t{{{{.Status}}}}\\t{{{{.Ports}}}}' 2>&1; echo; \
+             {s}docker stats --no-stream --format 'table {{{{.Name}}}}\\t{{{{.CPUPerc}}}}\\t{{{{.MemUsage}}}}' 2>&1",
+            s = sudo(is_root)
+        )),
+        "docker_logs" => {
+            let container = args.str("container")?;
+            container_name(container)?;
+            let lines = args.int("lines", 100, 500)?;
+            read(format!(
+                "{}docker logs --tail {lines} --timestamps {} 2>&1",
+                sudo(is_root),
+                quote(container)
+            ))
+        }
+        "run_command" => {
+            let command = args.str("command")?.to_owned();
+            let secs = args.int("timeout_seconds", DEFAULT_TIMEOUT.as_secs(), MAX_TIMEOUT.as_secs())?;
+            Plan {
+                risk: classify_command(&command),
+                command,
+                stdin: None,
+                timeout: Duration::from_secs(secs),
+                reason: reason(args)?,
+                write: None,
+            }
+        }
+        "write_file" => {
+            let path = args.str("path")?;
+            absolute_path("path", path)?;
+            if path.ends_with('/') {
+                return Err("`path` must be a file, not a directory".into());
+            }
+            let content = match args.0.get("content") {
+                Some(Value::String(s)) => s.clone(),
+                _ => return Err("missing required argument `content`".into()),
+            };
+            if content.len() > MAX_WRITE_BYTES {
+                return Err(format!(
+                    "`content` is larger than {} KiB",
+                    MAX_WRITE_BYTES / 1024
+                ));
+            }
+            Plan {
+                command: write_command(path),
+                stdin: Some(content.clone().into_bytes()),
+                timeout: DEFAULT_TIMEOUT,
+                risk: classify_write(path),
+                reason: reason(args)?,
+                write: Some((path.to_owned(), content)),
+            }
+        }
+        "restart_service" => {
+            let service = args.str("service")?;
+            unit_name("service", service)?;
+            let q = quote(service);
+            let command = format!(
+                "{s}systemctl restart -- {q} && sleep 1; systemctl status --no-pager -n 15 -- {q} 2>&1",
+                s = sudo(is_root)
+            );
+            Plan {
+                risk: Risk::Normal,
+                command,
+                stdin: None,
+                timeout: Duration::from_secs(90),
+                reason: reason(args)?,
+                write: None,
+            }
+        }
+        "docker_restart" => {
+            let container = args.str("container")?;
+            container_name(container)?;
+            Plan {
+                command: format!(
+                    "{s}docker restart {c} 2>&1 && {s}docker ps -a --filter name={c} 2>&1",
+                    s = sudo(is_root),
+                    c = quote(container)
+                ),
+                stdin: None,
+                timeout: Duration::from_secs(90),
+                risk: Risk::Normal,
+                reason: reason(args)?,
+                write: None,
+            }
+        }
+        other => return Err(format!("unknown tool `{other}`")),
+    };
+    Ok(plan)
+}
+
+/// Backs up the existing file, then replaces it with stdin.
+fn write_command(path: &str) -> String {
+    let q = quote(path);
+    format!(
+        "set -e; if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); \
+         cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; cat > {q}; echo \"wrote $(wc -c < {q}) bytes\""
+    )
+}
+
+/// Reads the current content of a file for the approval diff.
+pub fn read_file_command(path: &str) -> String {
+    let q = quote(path);
+    format!("if [ -f {q} ]; then cat -- {q}; else exit 44; fi")
+}
+
+/// Exit status of `read_file_command` when the file does not exist yet.
+pub const MISSING_FILE_STATUS: u32 = 44;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn quoting_survives_single_quotes() {
+        assert_eq!(quote("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn arguments_cannot_inject_commands() {
+        let a = args(json!({ "host": "h", "service": "nginx; rm -rf /" }));
+        assert!(plan("service_status", &Args::new(&a), true).is_err());
+        let a =
+            args(json!({ "host": "h", "source": "/var/log/x.log", "grep": "a'; reboot; echo '" }));
+        let p = plan("read_logs", &Args::new(&a), true).unwrap();
+        assert!(
+            p.command.contains(r"'a'\''; reboot; echo '\'''"),
+            "{}",
+            p.command
+        );
+        let a = args(json!({ "host": "h", "source": "/etc/shadow" }));
+        assert!(plan("read_logs", &Args::new(&a), true).is_err());
+        let a = args(json!({ "host": "h", "source": "/var/log/../../etc/shadow" }));
+        assert!(plan("read_logs", &Args::new(&a), true).is_err());
+        let a = args(json!({ "host": "h", "container": "-v" }));
+        assert!(plan("docker_logs", &Args::new(&a), true).is_err());
+        let a = args(json!({ "host": "h", "url": "file:///etc/passwd" }));
+        assert!(plan("http_check", &Args::new(&a), true).is_err());
+    }
+
+    #[test]
+    fn run_command_is_classified_and_needs_reason() {
+        let a = args(json!({ "host": "h", "command": "rm -rf /tmp/x" }));
+        assert!(plan("run_command", &Args::new(&a), true).is_err());
+        let a = args(json!({ "host": "h", "command": "rm -rf /tmp/x", "reason": "cleanup" }));
+        let p = plan("run_command", &Args::new(&a), true).unwrap();
+        assert!(matches!(p.risk, Risk::Dangerous(_)));
+        assert_eq!(p.reason.as_deref(), Some("cleanup"));
+    }
+
+    #[test]
+    fn write_file_sends_content_on_stdin() {
+        let a = args(
+            json!({ "host": "h", "path": "/srv/app/.env", "content": "A=1\n", "reason": "fix" }),
+        );
+        let p = plan("write_file", &Args::new(&a), true).unwrap();
+        assert_eq!(p.stdin.as_deref(), Some(b"A=1\n".as_slice()));
+        assert!(p.command.contains("cat > '/srv/app/.env'"));
+        assert!(p.command.contains("termly-bak-"));
+        assert_eq!(p.write, Some(("/srv/app/.env".into(), "A=1\n".into())));
+    }
+
+    #[test]
+    fn sudo_only_for_non_root() {
+        let a = args(json!({ "host": "h", "service": "nginx", "reason": "r" }));
+        assert!(
+            plan("restart_service", &Args::new(&a), false)
+                .unwrap()
+                .command
+                .starts_with("sudo -n ")
+        );
+        assert!(
+            plan("restart_service", &Args::new(&a), true)
+                .unwrap()
+                .command
+                .starts_with("systemctl")
+        );
+    }
+
+    #[test]
+    fn every_tool_has_an_object_schema() {
+        let list = list();
+        let tools = list["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), TOOLS.len());
+        for t in tools {
+            assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
+        }
+    }
+}

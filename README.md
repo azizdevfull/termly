@@ -19,6 +19,28 @@ in between:
 - Every agent action is shown live and written to an audit log.
 - One kill switch revokes all agent sessions.
 
+## Connecting an agent
+
+1. In Termly, click **Connect an agent** (or **MCP off** in the status bar) and
+   turn agent access on. The gateway listens on `127.0.0.1:47821` only.
+2. Copy the setup for your client:
+   - **Claude Code:** `claude mcp add --transport http --scope user termly http://127.0.0.1:47821/mcp --header "Authorization: Bearer <token>"`
+   - **Claude Desktop:** runs `Termly mcp`, a stdio bridge to the running app.
+   - **Cursor / others:** streamable HTTP URL plus the `Authorization` header.
+3. Give each host an access level in its settings: `read-only`, `ask` or `auto`.
+
+Tools: `list_hosts`, `system_overview`, `disk_usage`, `processes`,
+`service_status`, `read_logs`, `network`, `http_check`, `docker_ps`,
+`docker_logs` (read-only), and `run_command`, `write_file`,
+`restart_service`, `docker_restart` (change things).
+
+Changes on `ask` hosts wait for your approval; you can edit a command or see a
+diff first. Risky commands (`rm`, `reboot`, `kill`, firewall, `DROP TABLE`, …)
+ask even on `auto` hosts, and catastrophic ones (`rm -rf /`, `mkfs`, …) are
+refused. Every call appears in the AI activity panel and in `audit.jsonl` in
+the app data folder. **Stop all** turns access off and cancels everything in
+flight; **New token** locks out agents set up with the old one.
+
 ## Project layout
 
 ```

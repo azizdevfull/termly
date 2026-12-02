@@ -1,5 +1,6 @@
 import { Command, Moon, Settings, Sun } from "lucide-react";
 import { BrandMark } from "@/components/brand";
+import { openPalette } from "@/components/command-palette";
 import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd, Tooltip } from "@/components/ui/misc";
@@ -21,17 +22,15 @@ export function TitleBar({
         <BrandMark />
         <span className="text-[13px] font-semibold">Termly</span>
       </div>
-      <Tooltip content="Command palette arrives in Phase 3">
-        <button
-          type="button"
-          aria-disabled
-          className="mx-auto flex h-7 w-full max-w-md cursor-default items-center gap-2 rounded-lg border bg-background/70 px-2.5 text-[13px] text-muted-foreground dark:bg-input/20"
-        >
-          <Command className="size-3.5" />
-          Search hosts, run commands…
-          <Kbd className="ml-auto">Ctrl K</Kbd>
-        </button>
-      </Tooltip>
+      <button
+        type="button"
+        onClick={() => openPalette("all")}
+        className="mx-auto flex h-7 w-full max-w-md items-center gap-2 rounded-lg border bg-background/70 px-2.5 text-[13px] text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground dark:bg-input/20"
+      >
+        <Command className="size-3.5" />
+        Search hosts and actions…
+        <Kbd className="ml-auto">Ctrl K</Kbd>
+      </button>
       <div className="flex items-center">
         <Tooltip content={theme === "dark" ? "Light theme" : "Dark theme"}>
           <Button size="icon-sm" variant="ghost" onClick={onToggleTheme}>

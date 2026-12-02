@@ -199,6 +199,76 @@ pub struct Connection {
     pub auth_method: String,
 }
 
+/// Result of a non-interactive command.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecOutput {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_status: Option<u32>,
+    /// Output went past the limit and was cut.
+    pub truncated: bool,
+}
+
+impl Connection {
+    /// The server or network dropped the connection.
+    pub fn is_closed(&self) -> bool {
+        self.handle.is_closed()
+    }
+
+    /// Runs `command` without a PTY, feeding `stdin` if given. Each stream
+    /// keeps at most `max_output` bytes. The caller applies any timeout.
+    pub async fn run(
+        &self,
+        command: &str,
+        stdin: Option<&[u8]>,
+        max_output: usize,
+    ) -> Result<ExecOutput, String> {
+        let mut channel = self
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(|e| format!("could not open a channel: {e}"))?;
+        channel
+            .exec(true, command)
+            .await
+            .map_err(|e| format!("could not start the command: {e}"))?;
+        if let Some(input) = stdin {
+            channel
+                .data(input)
+                .await
+                .map_err(|e| format!("could not send input: {e}"))?;
+        }
+        channel
+            .eof()
+            .await
+            .map_err(|e| format!("could not send input: {e}"))?;
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut result = ExecOutput::default();
+        let keep = |buf: &mut Vec<u8>, data: &[u8], truncated: &mut bool| {
+            let room = max_output.saturating_sub(buf.len());
+            if data.len() > room {
+                *truncated = true;
+            }
+            buf.extend_from_slice(&data[..data.len().min(room)]);
+        };
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => keep(&mut out, &data, &mut result.truncated),
+                ChannelMsg::ExtendedData { data, .. } => {
+                    keep(&mut err, &data, &mut result.truncated);
+                }
+                ChannelMsg::ExitStatus { exit_status } => result.exit_status = Some(exit_status),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        result.stdout = String::from_utf8_lossy(&out).into_owned();
+        result.stderr = String::from_utf8_lossy(&err).into_owned();
+        Ok(result)
+    }
+}
+
 /// Connects and authenticates. `Err` is never `TestOutcome::Ok`.
 /// `interactive` keeps idle connections alive instead of timing them out.
 pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connection, TestOutcome> {
@@ -699,9 +769,14 @@ AAAEDMyx+Q8Gr3VaDmIem8fT4waerUhaZG7HnR+JyVG51iF//sUKyKiQMXLqcykcbBALYn
 kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
 -----END OPENSSH PRIVATE KEY-----";
 
+    /// Command and the input collected for it so far.
+    type PendingExec = (String, Vec<u8>);
+
     #[derive(Clone, Default)]
     struct Echo {
         sizes: Arc<Mutex<Vec<(u32, u32)>>>,
+        /// Set by an exec request: input is collected and echoed on EOF.
+        exec: Arc<Mutex<Option<PendingExec>>>,
     }
 
     impl server::Handler for Echo {
@@ -763,12 +838,40 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             Ok(())
         }
 
+        async fn exec_request(
+            &mut self,
+            _: ChannelId,
+            command: &[u8],
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            let command = String::from_utf8_lossy(command).into_owned();
+            *self.exec.lock().unwrap() = Some((command, Vec::new()));
+            Ok(())
+        }
+
+        async fn channel_eof(&mut self, ch: ChannelId, s: &mut Session) -> Result<(), Self::Error> {
+            if let Some((command, input)) = self.exec.lock().unwrap().take() {
+                let mut out = format!("ran:{command}\n").into_bytes();
+                out.extend_from_slice(&input);
+                s.data(ch, out)?;
+                s.extended_data(ch, 1, b"warn\n".to_vec())?;
+                s.exit_status_request(ch, 3)?;
+                s.eof(ch)?;
+                s.close(ch)?;
+            }
+            Ok(())
+        }
+
         async fn data(
             &mut self,
             ch: ChannelId,
             data: &[u8],
             s: &mut Session,
         ) -> Result<(), Self::Error> {
+            if let Some((_, input)) = self.exec.lock().unwrap().as_mut() {
+                input.extend_from_slice(data);
+                return Ok(());
+            }
             if data == b"exit\n" {
                 s.exit_status_request(ch, 0)?;
                 s.close(ch)?;
@@ -786,12 +889,10 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         }
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn shell_echo_resize_and_exit() {
+    /// Starts the echo server and connects to it.
+    async fn serve(echo: Echo, dir: &Path) -> Connection {
         let host_key = keys::decode_secret_key(HOST_KEY, None).unwrap();
         let fp = fingerprint(host_key.public_key());
-        let echo = Echo::default();
-        let sizes = echo.sizes.clone();
         let config = Arc::new(server::Config {
             keys: vec![host_key],
             ..Default::default()
@@ -803,8 +904,6 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             let running = server::run_stream(config, socket, echo).await.unwrap();
             let _ = running.await;
         });
-
-        let dir = tempfile::tempdir().unwrap();
         let req = ConnectRequest {
             address: "127.0.0.1".into(),
             port,
@@ -812,7 +911,7 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             credentials: Credentials::Password("pw".into()),
             known: Arc::new(KnownHosts {
                 user_file: None,
-                termly_file: dir.path().join("known_hosts"),
+                termly_file: dir.join("known_hosts"),
             }),
             key_dirs: vec![],
             fallback_key_dirs: None,
@@ -820,6 +919,34 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         };
         let conn = connect(req, true).await.unwrap_or_else(|o| panic!("{o:?}"));
         assert_eq!(conn.auth_method, "password");
+        conn
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn exec_with_stdin_and_output_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = serve(Echo::default(), dir.path()).await;
+        let out = conn
+            .run("cat > /tmp/x", Some(b"hello"), 1024)
+            .await
+            .unwrap();
+        assert_eq!(out.stdout, "ran:cat > /tmp/x\nhello");
+        assert_eq!(out.stderr, "warn\n");
+        assert_eq!(out.exit_status, Some(3));
+        assert!(!out.truncated);
+
+        let cut = conn.run("ls", None, 4).await.unwrap();
+        assert_eq!(cut.stdout, "ran:");
+        assert!(cut.truncated);
+        assert!(!conn.is_closed());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn shell_echo_resize_and_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let echo = Echo::default();
+        let sizes = echo.sizes.clone();
+        let conn = serve(echo, dir.path()).await;
 
         let (tx, mut rx) = mpsc::unbounded_channel();
         let shell = ShellSession::open(conn, 80, 24, move |e| {

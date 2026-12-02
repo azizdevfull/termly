@@ -4,6 +4,8 @@ import { BrandMark } from "@/components/brand";
 import { Badge, Kbd } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
+import { useMcp } from "@/lib/mcp";
+import { SHORTCUTS } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 const actions: {
@@ -28,14 +30,13 @@ const actions: {
     icon: <Bot />,
     title: "Connect an agent",
     desc: "Claude Code, Claude Desktop, Cursor",
+    run: () => useMcp.getState().openConnect(true),
   },
 ];
 
 const shortcuts: [string, string][] = [
   ["Double-click", "Open a terminal on a host"],
-  ["Ctrl Shift W", "Close terminal tab"],
-  ["Middle-click", "Close a tab"],
-  ["Ctrl K", "Search hosts & commands (soon)"],
+  ...SHORTCUTS,
 ];
 
 export function Welcome() {

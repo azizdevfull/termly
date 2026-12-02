@@ -9,6 +9,16 @@ rust-version.workspace = true
 
 [dependencies]
 termly-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+regex = "1"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

@@ -60,23 +60,25 @@ This is the first public release.
 - [x] Test connection (latency, auth method, server OS)
 
 ### MCP server
-- [ ] Transports: stdio and localhost streamable HTTP with bearer token
-- [ ] One-click "Connect to Claude Code / Claude Desktop / Cursor" config generator
-- [ ] Read-only tools:
-  - `list_hosts` — aliases, tags, status (no secrets)
-  - `get_metrics` — CPU, RAM, disk, load, uptime (agentless, via `/proc`)
-  - `tail_logs` — journalctl / file tail with line limit
+- [x] Transports: localhost streamable HTTP with bearer token, plus a stdio bridge (`Termly mcp`)
+- [x] One-click "Connect to Claude Code / Claude Desktop / Cursor" config generator
+- [x] Read-only tools:
+  - `list_hosts` — aliases, tags, access level (no addresses or secrets)
+  - `system_overview` — OS, load, memory, disks, top processes, failed units
+  - `disk_usage`, `processes`, `network`, `http_check`
+  - `read_logs` — journalctl / log file tail with line limit and filter
   - `service_status` — systemd unit status
-  - `docker_ps` — containers and their state
-  - `read_file` — with size limit
+  - `docker_ps`, `docker_logs`
+  - [ ] `read_file` — with size limit
 
 ### Safety layer
-- [ ] Per-host permission level: `read-only` / `ask` / `auto` (default: `ask`)
-- [ ] Approval popup: host, exact action, agent's stated reason; Approve / Deny
-- [ ] Live "AI activity" panel showing every call in real time
-- [ ] Kill switch: revoke all agent sessions instantly
-- [ ] Audit log (append-only, local SQLite), searchable in UI
-- [ ] Timeouts, output size limits, rate limits per agent
+- [x] Per-host permission level: `read-only` / `ask` / `auto` (default: `ask`)
+- [x] Approval popup: host, exact action, agent's stated reason; Approve / Deny
+- [x] Live "AI activity" panel showing every call in real time
+- [x] Kill switch: revoke all agent sessions instantly
+- [x] Audit log (append-only JSON Lines in the app data folder), searchable in UI
+- [x] Timeouts, output size limits, rate limits per agent
+- [ ] Separate tokens per agent
 
 ### Wow demo
 - [ ] Demo scenario: *"Why is my site slow?"* → agent checks 5 servers → finds cause → proposes fix → user clicks Approve
@@ -86,28 +88,30 @@ This is the first public release.
 
 Goal: agents can change things, with guardrails.
 
-- [ ] `run_command` tool
-- [ ] Policy engine:
-  - Safe allowlist auto-runs (`ls`, `cat`, `df`, `free`, `systemctl status`, ...)
-  - Dangerous patterns always require approval (`rm -rf`, `dd`, `mkfs`, `shutdown`, `reboot`, `iptables`, `chmod -R`, `DROP`, ...)
-  - User-editable rules per host and per tag
-- [ ] Approval UI: edit command before approving
-- [ ] `write_file` / `upload_file` with diff preview and automatic backup before write
-- [ ] `restart_service`, `docker_restart`, `docker_logs`
-- [ ] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
+- [x] `run_command` tool
+- [x] Policy engine:
+  - Dangerous patterns always require approval, even on `auto` hosts (`rm`, `shutdown`, `reboot`, `kill`, `iptables`, `chmod -R`, `DROP`, `git push --force`, `curl | sh`, ...)
+  - Catastrophic commands are refused outright (`rm -rf /`, `mkfs`, `dd of=/dev/sda`, fork bombs)
+  - [ ] User-editable rules per host and per tag
+- [x] Approval UI: edit command before approving
+- [x] `write_file` with diff preview and automatic backup before write
+- [ ] `upload_file`
+- [x] `restart_service`, `docker_restart`, `docker_logs`
+- [x] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
 
 ## Phase 3 — Full SSH client
 
 Goal: Termly is also a daily-driver SSH client for humans.
 
 - [x] Terminal tabs: xterm.js, PTY, resize, reconnect
-- [ ] Split panes, terminal themes, fonts
+- [x] Terminal themes, font size, cursor style
+- [ ] Split panes
 - [ ] Session restore and auto-reconnect
 - [ ] SFTP dual-pane file manager, drag-and-drop
 - [ ] Port forwarding: local / remote / dynamic (SOCKS)
 - [ ] Jump host / ProxyJump
 - [ ] Snippets and broadcast to multiple hosts
-- [ ] Command palette (`Ctrl/Cmd+K`)
+- [x] Command palette (`Ctrl/Cmd+K`) and keyboard shortcuts
 - [ ] Key generator (ed25519), Touch ID / Windows Hello unlock
 
 ## Phase 4 — VPS management

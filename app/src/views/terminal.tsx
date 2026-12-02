@@ -83,6 +83,22 @@ export function TerminalView({
     termRef.current = term;
     fitRef.current = fit;
 
+    // Ctrl+C copies when text is selected, otherwise it interrupts as usual.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown" || !(e.ctrlKey || e.metaKey) || e.altKey)
+        return true;
+      const key = e.key.toLowerCase();
+      if (key === "c" && (e.shiftKey || term.hasSelection())) {
+        const text = term.getSelection();
+        if (text) void navigator.clipboard.writeText(text).catch(() => {});
+        if (!e.shiftKey) term.clearSelection();
+        return false;
+      }
+      // Ctrl+Shift+V reaches xterm as a paste event.
+      if (key === "v" && e.shiftKey) return false;
+      return true;
+    });
+
     const input = term.onData((data) => {
       const id = sessionRef.current;
       if (id) writeSession(id, data);

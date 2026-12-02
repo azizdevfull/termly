@@ -1,4 +1,5 @@
 mod hosts;
+mod mcp;
 mod secrets;
 mod sessions;
 mod wsl;
@@ -8,6 +9,11 @@ use std::sync::Arc;
 use tauri::Manager;
 use termly_core::HostStore;
 use termly_core::ssh::KnownHosts;
+
+/// `Termly mcp` runs the stdio bridge for MCP clients instead of the app.
+pub fn run_mcp_bridge() -> i32 {
+    mcp::run_bridge()
+}
 
 pub fn run() {
     tauri::Builder::default()
@@ -28,6 +34,8 @@ pub fn run() {
                 home,
                 known_hosts,
             });
+            app.manage(mcp::McpState::new(app.handle(), &data)?);
+            mcp::McpState::spawn_background(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -40,6 +48,12 @@ pub fn run() {
             sessions::session_write,
             sessions::session_resize,
             sessions::session_close,
+            mcp::mcp_status,
+            mcp::mcp_set_enabled,
+            mcp::mcp_kill,
+            mcp::mcp_rotate_token,
+            mcp::mcp_approval_respond,
+            mcp::mcp_activity,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Termly");

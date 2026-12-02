@@ -1,7 +1,11 @@
 import { useEffect } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { Toaster, toast } from "sonner";
+import { ActivityPanel } from "@/components/activity-panel";
+import { ApprovalDialog } from "@/components/approval-dialog";
+import { CommandPalette } from "@/components/command-palette";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
 import { SettingsDialog } from "@/components/settings-dialog";
@@ -11,6 +15,8 @@ import { TitleBar } from "@/components/title-bar";
 import { TooltipProvider } from "@/components/ui/misc";
 import { useTheme } from "@/lib/theme";
 import { useHosts } from "@/lib/hosts";
+import { useMcp } from "@/lib/mcp";
+import { handleShortcut } from "@/lib/shortcuts";
 import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
 import { useTabs } from "@/lib/tabs";
@@ -23,20 +29,21 @@ export function App() {
   const version = useAppVersion();
   const tabs = useTabs((s) => s.tabs);
   const active = useTabs((s) => s.active);
+  const activityOpen = useMcp((s) => s.panelOpen);
 
   useEffect(() => {
-    // Ctrl+W belongs to the shell (delete word), so tabs close with Ctrl+Shift+W.
+    // Capture phase, so the terminal never sees keys the app handles.
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.shiftKey && e.key.toLowerCase() === "w") {
+      if (handleShortcut(e)) {
         e.preventDefault();
-        const t = useTabs.getState();
-        t.close(t.active);
+        e.stopPropagation();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+
+  useEffect(() => useMcp.getState().init(), []);
 
   useEffect(() => {
     useHosts
@@ -58,11 +65,17 @@ export function App() {
           autoSaveId="termly-layout"
           className="min-h-0 flex-1"
         >
-          <Panel defaultSize={20} minSize={13} maxSize={40}>
+          <Panel
+            id="hosts"
+            order={1}
+            defaultSize={20}
+            minSize={13}
+            maxSize={40}
+          >
             <HostsPanel />
           </Panel>
           <PanelResizeHandle className="w-px bg-border transition-colors data-[resize-handle-state=drag]:bg-primary data-[resize-handle-state=hover]:bg-primary" />
-          <Panel minSize={40}>
+          <Panel id="main" order={2} minSize={40}>
             <div className="flex h-full min-w-0 flex-col">
               <TabBar />
               <div className="relative min-h-0 flex-1">
@@ -90,10 +103,27 @@ export function App() {
               </div>
             </div>
           </Panel>
+          {activityOpen && (
+            <>
+              <PanelResizeHandle className="w-px bg-border transition-colors data-[resize-handle-state=drag]:bg-primary data-[resize-handle-state=hover]:bg-primary" />
+              <Panel
+                id="activity"
+                order={3}
+                defaultSize={26}
+                minSize={18}
+                maxSize={45}
+              >
+                <ActivityPanel />
+              </Panel>
+            </>
+          )}
         </PanelGroup>
         <StatusBar version={version} />
       </div>
       <HostDialog />
+      <ConnectAgentDialog />
+      <ApprovalDialog />
+      <CommandPalette onToggleTheme={toggle} />
       <ConfirmDialog />
       <SettingsDialog theme={theme} />
       <Toaster

@@ -1,0 +1,420 @@
+//! Agent gateway inside the app: SSH for tool calls, the approval prompt,
+//! the activity feed, the audit log and the on/off and kill switches.
+
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
+use termly_mcp::http::Running;
+use termly_mcp::{
+    Activity, Approval, ApprovalRequest, Backend, Gateway, HostInfo, McpConfig, Status,
+};
+use tokio::sync::oneshot;
+
+use crate::hosts::{AppState, connect_request};
+
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const IDLE_CONNECTION: Duration = Duration::from_secs(5 * 60);
+const AUDIT_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
+
+pub const EVENT_ACTIVITY: &str = "mcp://activity";
+pub const EVENT_APPROVAL: &str = "mcp://approval";
+pub const EVENT_APPROVAL_CLOSED: &str = "mcp://approval-closed";
+pub const EVENT_STATUS: &str = "mcp://status";
+
+type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Approval>>>>;
+
+pub struct AppBackend {
+    app: AppHandle,
+    pool: Mutex<HashMap<String, (Arc<Connection>, Instant)>>,
+    pending: Pending,
+    audit: Mutex<PathBuf>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn describe(alias: &str, outcome: TestOutcome) -> String {
+    match outcome {
+        TestOutcome::UnknownHostKey { .. } => format!(
+            "the host key of {alias} is not trusted yet; ask the user to open a terminal to it in Termly once and accept the fingerprint"
+        ),
+        TestOutcome::HostKeyChanged { .. } => format!(
+            "the host key of {alias} CHANGED since it was trusted; Termly refuses to connect until the user checks it"
+        ),
+        TestOutcome::AuthFailed { tried } => {
+            format!(
+                "authentication to {alias} failed (tried {})",
+                tried.join(", ")
+            )
+        }
+        TestOutcome::Error { message } => format!("could not connect to {alias}: {message}"),
+        TestOutcome::Ok { .. } => "unexpected connection state".into(),
+    }
+}
+
+/// Removes a pending approval when its call ends, however it ends.
+struct PendingGuard {
+    id: String,
+    pending: Pending,
+    app: AppHandle,
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        lock(&self.pending).remove(&self.id);
+        let _ = self.app.emit(EVENT_APPROVAL_CLOSED, &self.id);
+    }
+}
+
+impl AppBackend {
+    async fn connection(&self, host_id: &str) -> Result<Arc<Connection>, String> {
+        {
+            let mut pool = lock(&self.pool);
+            if let Some((conn, used)) = pool.get_mut(host_id)
+                && !conn.is_closed()
+            {
+                *used = Instant::now();
+                return Ok(conn.clone());
+            }
+            pool.remove(host_id);
+        }
+        let (req, alias) = {
+            let state = self.app.state::<AppState>();
+            let host = state.hosts.get(host_id).ok_or("the host was removed")?;
+            let req = connect_request(
+                &state,
+                Some(&host.id),
+                (&host.address, host.port, &host.user),
+                host.auth.clone(),
+                None,
+                None,
+                None,
+            )?;
+            (req, host.alias)
+        };
+        let conn = Arc::new(
+            ssh::connect(req, true)
+                .await
+                .map_err(|o| describe(&alias, o))?,
+        );
+        lock(&self.pool).insert(host_id.to_owned(), (conn.clone(), Instant::now()));
+        Ok(conn)
+    }
+
+    /// Drops connections nobody used for a while.
+    fn prune(&self) {
+        lock(&self.pool)
+            .retain(|_, (conn, used)| !conn.is_closed() && used.elapsed() < IDLE_CONNECTION);
+    }
+
+    fn close_all(&self) {
+        lock(&self.pool).clear();
+    }
+
+    fn append_audit(&self, entry: &Activity) {
+        let path = lock(&self.audit).clone();
+        if fs::metadata(&path).is_ok_and(|m| m.len() > AUDIT_ROTATE_BYTES) {
+            let _ = fs::rename(&path, path.with_extension("1.jsonl"));
+        }
+        let Ok(line) = serde_json::to_string(entry) else {
+            return;
+        };
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+
+    fn deny_all_pending(&self, why: &str) {
+        let senders: Vec<_> = lock(&self.pending).drain().collect();
+        for (id, tx) in senders {
+            let _ = tx.send(Approval::Denied(why.into()));
+            let _ = self.app.emit(EVENT_APPROVAL_CLOSED, &id);
+        }
+    }
+
+    fn bring_to_front(&self) {
+        if let Some(w) = self.app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            let _ = w.request_user_attention(Some(UserAttentionType::Critical));
+        }
+    }
+}
+
+impl Backend for AppBackend {
+    fn hosts(&self) -> Vec<HostInfo> {
+        self.app
+            .state::<AppState>()
+            .hosts
+            .list()
+            .into_iter()
+            .map(|h| HostInfo {
+                is_root: h.user == "root",
+                id: h.id,
+                alias: h.alias,
+                tags: h.tags,
+                permission: h.permission,
+            })
+            .collect()
+    }
+
+    async fn exec(
+        &self,
+        host_id: &str,
+        command: String,
+        stdin: Option<Vec<u8>>,
+        max_output: usize,
+    ) -> Result<ExecOutput, String> {
+        let conn = self.connection(host_id).await?;
+        match conn.run(&command, stdin.as_deref(), max_output).await {
+            // A pooled connection may have died since its last use: retry once.
+            Err(_) if conn.is_closed() => {
+                lock(&self.pool).remove(host_id);
+                let conn = self.connection(host_id).await?;
+                conn.run(&command, stdin.as_deref(), max_output).await
+            }
+            other => other,
+        }
+    }
+
+    async fn approve(&self, request: ApprovalRequest) -> Approval {
+        let (tx, rx) = oneshot::channel();
+        let id = request.id.clone();
+        lock(&self.pending).insert(id.clone(), tx);
+        let _guard = PendingGuard {
+            id,
+            pending: self.pending.clone(),
+            app: self.app.clone(),
+        };
+        let _ = self.app.emit(EVENT_APPROVAL, &request);
+        self.bring_to_front();
+        match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Approval::Denied("cancelled".into()),
+            Err(_) => Approval::Denied("timed out waiting for the user".into()),
+        }
+    }
+
+    fn activity(&self, entry: &Activity) {
+        let _ = self.app.emit(EVENT_ACTIVITY, entry);
+        if matches!(entry.status, Status::Done | Status::Failed | Status::Denied) {
+            self.append_audit(entry);
+        }
+    }
+}
+
+pub struct McpState {
+    gateway: Arc<Gateway<AppBackend>>,
+    config: Mutex<McpConfig>,
+    config_path: PathBuf,
+    token: Arc<RwLock<String>>,
+    running: tokio::sync::Mutex<Option<Running>>,
+    error: Mutex<Option<String>>,
+}
+
+impl McpState {
+    pub fn new(app: &AppHandle, data: &std::path::Path) -> std::io::Result<Self> {
+        let config_path = data.join("mcp.json");
+        let config = McpConfig::load_or_create(&config_path)?;
+        let backend = AppBackend {
+            app: app.clone(),
+            pool: Mutex::default(),
+            pending: Arc::default(),
+            audit: Mutex::new(data.join("audit.jsonl")),
+        };
+        Ok(Self {
+            gateway: Arc::new(Gateway::new(backend)),
+            token: Arc::new(RwLock::new(config.token.clone())),
+            config: Mutex::new(config),
+            config_path,
+            running: tokio::sync::Mutex::default(),
+            error: Mutex::default(),
+        })
+    }
+
+    fn save(&self, config: &McpConfig) -> Result<(), String> {
+        config
+            .save(&self.config_path)
+            .map_err(|e| format!("could not save agent settings: {e}"))
+    }
+
+    async fn start(&self) {
+        let mut running = self.running.lock().await;
+        if running.is_some() {
+            return;
+        }
+        let port = lock(&self.config).port;
+        match termly_mcp::http::serve(self.gateway.clone(), port, self.token.clone()).await {
+            Ok(r) => {
+                *running = Some(r);
+                *lock(&self.error) = None;
+            }
+            Err(e) => {
+                *lock(&self.error) = Some(format!(
+                    "could not listen on 127.0.0.1:{port}: {e}. Is another Termly running?"
+                ));
+            }
+        }
+    }
+
+    async fn stop(&self) {
+        if let Some(r) = self.running.lock().await.take() {
+            r.stop();
+        }
+        self.gateway.kill_all();
+        self.gateway
+            .backend()
+            .deny_all_pending("agent access was turned off");
+        self.gateway.backend().close_all();
+    }
+
+    /// Starts the server if it was on last time, and prunes idle SSH connections.
+    pub fn spawn_background(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<McpState>();
+            if lock(&state.config).enabled {
+                state.start().await;
+                let _ = app.emit(EVENT_STATUS, ());
+            }
+            loop {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                state.gateway.backend().prune();
+            }
+        });
+    }
+
+    async fn status(&self) -> McpStatus {
+        let config = lock(&self.config).clone();
+        let running = self.running.lock().await.as_ref().map(|r| r.addr.port());
+        McpStatus {
+            enabled: config.enabled,
+            running: running.is_some(),
+            url: format!("http://127.0.0.1:{}/mcp", running.unwrap_or(config.port)),
+            token: config.token,
+            error: lock(&self.error).clone(),
+            exe_path: std::env::current_exe()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatus {
+    enabled: bool,
+    running: bool,
+    url: String,
+    token: String,
+    error: Option<String>,
+    /// For the Claude Desktop stdio bridge: `<exe> mcp`.
+    exe_path: String,
+}
+
+#[tauri::command]
+pub async fn mcp_status(state: State<'_, McpState>) -> Result<McpStatus, String> {
+    Ok(state.status().await)
+}
+
+#[tauri::command]
+pub async fn mcp_set_enabled(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    enabled: bool,
+) -> Result<McpStatus, String> {
+    let config = {
+        let mut c = lock(&state.config);
+        c.enabled = enabled;
+        c.clone()
+    };
+    state.save(&config)?;
+    if enabled {
+        state.start().await;
+    } else {
+        state.stop().await;
+    }
+    let _ = app.emit(EVENT_STATUS, ());
+    Ok(state.status().await)
+}
+
+/// The kill switch: turns agent access off and cancels everything in flight.
+#[tauri::command]
+pub async fn mcp_kill(app: AppHandle, state: State<'_, McpState>) -> Result<McpStatus, String> {
+    mcp_set_enabled(app, state, false).await
+}
+
+/// Issues a new token; agents set up with the old one stop working.
+#[tauri::command]
+pub async fn mcp_rotate_token(
+    app: AppHandle,
+    state: State<'_, McpState>,
+) -> Result<McpStatus, String> {
+    let token = McpConfig::new_token();
+    let config = {
+        let mut c = lock(&state.config);
+        c.token.clone_from(&token);
+        c.clone()
+    };
+    state.save(&config)?;
+    *state.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+    let _ = app.emit(EVENT_STATUS, ());
+    Ok(state.status().await)
+}
+
+#[tauri::command]
+pub fn mcp_approval_respond(
+    state: State<'_, McpState>,
+    id: String,
+    approved: bool,
+    command: Option<String>,
+) -> Result<(), String> {
+    let tx = lock(&state.gateway.backend().pending)
+        .remove(&id)
+        .ok_or("this request is no longer waiting")?;
+    let answer = if approved {
+        Approval::Approved {
+            command: command.filter(|c| !c.trim().is_empty()),
+        }
+    } else {
+        Approval::Denied("denied by the user".into())
+    };
+    tx.send(answer)
+        .map_err(|_| "this request is no longer waiting".to_owned())
+}
+
+/// Newest audit entries, oldest first.
+#[tauri::command]
+pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
+    let path = lock(&state.gateway.backend().audit).clone();
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(limit.min(2000))..]
+        .iter()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// `Termly mcp`: stdio bridge for clients such as Claude Desktop.
+pub fn run_bridge() -> i32 {
+    let Some(path) = termly_mcp::bridge::default_config_path("dev.termly.desktop") else {
+        eprintln!("termly mcp: could not find the app data folder");
+        return 1;
+    };
+    match termly_mcp::bridge::run_stdio(&path) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("termly mcp: {e}");
+            1
+        }
+    }
+}

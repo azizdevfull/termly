@@ -1,1 +1,1 @@
-- The host and tag picker in agent rules now uses Termly's own dropdown, so it is no longer white in dark mode
+- upload_file with a `mode` now works on macOS and BSD servers (their chmod took the `--` separator for a file name)

@@ -753,9 +753,10 @@ fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
 }
 
 /// Creates missing parents, backs up an existing file, writes stdin, reports the hash.
+/// `path` is absolute, so `chmod` needs no `--` (BSD chmod would take it as a file).
 fn upload_command(path: &str, mode: Option<&str>) -> String {
     let q = quote(path);
-    let chmod = mode.map_or_else(String::new, |m| format!("chmod {m} -- {q}; "));
+    let chmod = mode.map_or_else(String::new, |m| format!("chmod {m} {q}; "));
     format!(
         "set -e; d=$(dirname -- {q}); [ -d \"$d\" ] || mkdir -p -- \"$d\"; \
          if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; \
@@ -901,7 +902,7 @@ mod tests {
         let p = plan("upload_file", &Args::new(&a), true).unwrap();
         assert_eq!(p.stdin.as_deref(), Some(b"hi\n".as_slice()));
         assert!(!p.always_ask);
-        assert!(p.command.contains("chmod 0755 -- '/opt/app/run.sh'"));
+        assert!(p.command.contains("chmod 0755 '/opt/app/run.sh'"));
         let up = p.upload.unwrap();
         assert_eq!(up.bytes, 3);
         assert_eq!(
@@ -951,7 +952,11 @@ mod tests {
             let out = child.wait_with_output().unwrap();
             (
                 out.status.code(),
-                String::from_utf8_lossy(&out.stdout).into_owned(),
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                ),
             )
         };
         let dir = tempfile::tempdir().unwrap();

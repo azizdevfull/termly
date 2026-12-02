@@ -1,0 +1,106 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { create } from "zustand";
+
+export type PermissionLevel = "read-only" | "ask" | "auto";
+
+export type AuthMethod =
+  | { kind: "password" }
+  | { kind: "private-key"; path: string }
+  | { kind: "agent" };
+
+export interface Host {
+  id: string;
+  alias: string;
+  address: string;
+  port: number;
+  user: string;
+  auth: AuthMethod;
+  tags: string[];
+  permission: PermissionLevel;
+  hasPassword: boolean;
+  hasPassphrase: boolean;
+}
+
+export interface HostInput {
+  id?: string;
+  alias: string;
+  address: string;
+  port: number;
+  user: string;
+  auth: AuthMethod;
+  tags: string[];
+  permission: PermissionLevel;
+  /** Omitted keeps the stored password. */
+  password?: string;
+  /** Omitted keeps the stored passphrase; "" removes it. */
+  passphrase?: string;
+}
+
+export interface ImportResult {
+  added: number;
+  existing: string[];
+  invalid: string[];
+  path: string;
+}
+
+interface HostsState {
+  hosts: Host[];
+  loaded: boolean;
+  /** Host being edited in the dialog; `null` = new host; `undefined` = closed. */
+  editing: Host | null | undefined;
+  load: () => Promise<void>;
+  save: (input: HostInput) => Promise<Host>;
+  remove: (id: string) => Promise<void>;
+  importSshConfig: () => Promise<ImportResult>;
+  openEditor: (host: Host | null) => void;
+  closeEditor: () => void;
+}
+
+function requireDesktop() {
+  if (!isTauri()) throw new Error("Hosts are available in the desktop app.");
+}
+
+export const useHosts = create<HostsState>((set, get) => ({
+  hosts: [],
+  loaded: false,
+  editing: undefined,
+
+  load: async () => {
+    if (!isTauri()) return set({ loaded: true });
+    set({ hosts: await invoke<Host[]>("hosts_list"), loaded: true });
+  },
+
+  save: async (input) => {
+    requireDesktop();
+    const host = await invoke<Host>("host_save", { input });
+    await get().load();
+    return host;
+  },
+
+  remove: async (id) => {
+    requireDesktop();
+    await invoke("host_delete", { id });
+    await get().load();
+  },
+
+  importSshConfig: async () => {
+    requireDesktop();
+    const result = await invoke<ImportResult>("ssh_config_import");
+    await get().load();
+    return result;
+  },
+
+  openEditor: (host) => set({ editing: host }),
+  closeEditor: () => set({ editing: undefined }),
+}));
+
+export function authLabel(auth: AuthMethod): string {
+  switch (auth.kind) {
+    case "password":
+      return "password";
+    case "private-key":
+      return "key";
+    case "agent":
+      return "agent";
+  }
+}

@@ -1,8 +1,18 @@
-//! Termly core: host model, permission policy, vault and SSH.
+//! Termly core: host model, persistence, secrets, and SSH config import.
 //!
 //! Secrets never live in these types. A [`Host`] only says *how* to
-//! authenticate; the secret itself stays in the encrypted vault.
+//! authenticate; passwords and passphrases go through a [`SecretStore`].
 
 mod host;
+pub mod ssh_config;
+mod store;
 
 pub use host::{AuthMethod, Host, HostError, PermissionLevel};
+pub use store::{
+    HostStore, ImportReport, MemorySecrets, SecretKind, SecretStore, StoreError, secret_key,
+};
+
+/// New random host id.
+pub fn new_host_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}

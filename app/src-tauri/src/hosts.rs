@@ -1,0 +1,171 @@
+//! Tauri commands for managing hosts. Secrets go in, never come back out.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use termly_core::{
+    AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, secret_key, ssh_config,
+};
+
+pub struct AppState {
+    pub hosts: HostStore,
+    pub secrets: Box<dyn SecretStore>,
+    pub home: Option<PathBuf>,
+}
+
+type CmdResult<T> = Result<T, String>;
+
+/// Host as the UI sees it: no secret values, only whether one is stored.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostView {
+    #[serde(flatten)]
+    host: Host,
+    has_password: bool,
+    has_passphrase: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInput {
+    /// Absent for a new host.
+    id: Option<String>,
+    alias: String,
+    address: String,
+    port: u16,
+    user: String,
+    auth: AuthMethod,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    permission: PermissionLevel,
+    /// `None` keeps the stored password; `Some` replaces it.
+    password: Option<String>,
+    /// `None` keeps the stored passphrase; `Some("")` removes it.
+    passphrase: Option<String>,
+}
+
+fn view(state: &AppState, host: Host) -> HostView {
+    let has = |kind| state.secrets.get(&secret_key(&host.id, kind)).is_some();
+    HostView {
+        has_password: has(SecretKind::Password),
+        has_passphrase: has(SecretKind::Passphrase),
+        host,
+    }
+}
+
+fn set_secret(state: &AppState, id: &str, kind: SecretKind, value: Option<&str>) -> CmdResult<()> {
+    state
+        .secrets
+        .set(&secret_key(id, kind), value)
+        .map_err(|e| format!("Host saved, but the keychain refused the secret: {e}"))
+}
+
+/// Resolves a leading `~` in a key path, so `~/.ssh/id_ed25519` works on every OS.
+fn expand_key_path(auth: AuthMethod, home: Option<&Path>) -> AuthMethod {
+    let AuthMethod::PrivateKey { path } = auth else {
+        return auth;
+    };
+    let text = path.to_string_lossy();
+    let rest = text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\"));
+    let path = match (rest, home) {
+        (Some(rest), Some(home)) => home.join(rest.trim()),
+        _ => PathBuf::from(text.trim()),
+    };
+    AuthMethod::PrivateKey { path }
+}
+
+#[tauri::command]
+pub fn hosts_list(state: State<'_, AppState>) -> Vec<HostView> {
+    let mut hosts = state.hosts.list();
+    hosts.sort_by_key(|h| h.alias.to_lowercase());
+    hosts.into_iter().map(|h| view(&state, h)).collect()
+}
+
+#[tauri::command]
+pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<HostView> {
+    let host = Host {
+        id: input.id.unwrap_or_else(termly_core::new_host_id),
+        alias: input.alias.trim().to_owned(),
+        address: input.address.trim().to_owned(),
+        port: input.port,
+        user: input.user.trim().to_owned(),
+        auth: expand_key_path(input.auth, state.home.as_deref()),
+        tags: input.tags,
+        permission: input.permission,
+    };
+    let host = state.hosts.save(host).map_err(|e| e.to_string())?;
+
+    // Drop secrets the chosen auth method no longer uses.
+    match &host.auth {
+        AuthMethod::Password => {
+            if let Some(pw) = input.password.as_deref() {
+                set_secret(&state, &host.id, SecretKind::Password, Some(pw))?;
+            }
+            set_secret(&state, &host.id, SecretKind::Passphrase, None)?;
+        }
+        AuthMethod::PrivateKey { .. } => {
+            if let Some(pp) = input.passphrase.as_deref() {
+                let value = (!pp.is_empty()).then_some(pp);
+                set_secret(&state, &host.id, SecretKind::Passphrase, value)?;
+            }
+            set_secret(&state, &host.id, SecretKind::Password, None)?;
+        }
+        AuthMethod::Agent => {
+            set_secret(&state, &host.id, SecretKind::Password, None)?;
+            set_secret(&state, &host.id, SecretKind::Passphrase, None)?;
+        }
+    }
+    Ok(view(&state, host))
+}
+
+#[tauri::command]
+pub fn host_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.hosts.delete(&id).map_err(|e| e.to_string())?;
+    // The host is gone either way; a stale keychain entry is only clutter.
+    for kind in [SecretKind::Password, SecretKind::Passphrase] {
+        let _ = state.secrets.set(&secret_key(&id, kind), None);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct ImportResult {
+    added: usize,
+    /// Aliases that already existed.
+    existing: Vec<String>,
+    /// Entries that could not be read, with the reason.
+    invalid: Vec<String>,
+    path: String,
+}
+
+#[tauri::command]
+pub fn ssh_config_import(state: State<'_, AppState>) -> CmdResult<ImportResult> {
+    let home = state
+        .home
+        .as_ref()
+        .ok_or("Could not find your home folder")?;
+    let path = home.join(".ssh").join("config");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("No SSH config found at {}", path.display()));
+        }
+        Err(e) => return Err(format!("Could not read {}: {e}", path.display())),
+    };
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "root".to_owned());
+    let parsed = ssh_config::parse(&text, home, &user, termly_core::new_host_id);
+    let report = state
+        .hosts
+        .import(parsed.hosts)
+        .map_err(|e| e.to_string())?;
+    Ok(ImportResult {
+        added: report.added,
+        existing: report.skipped,
+        invalid: parsed.skipped,
+        path: path.display().to_string(),
+    })
+}

@@ -2,13 +2,27 @@ import type { ReactNode } from "react";
 import { Bot, FileDown, Plus, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { Badge, Kbd } from "@/components/ui/misc";
+import { useHosts } from "@/lib/hosts";
+import { importSshConfig } from "@/lib/import";
+import { cn } from "@/lib/utils";
 
-const actions: { icon: ReactNode; title: string; desc: string }[] = [
-  { icon: <Plus />, title: "New host", desc: "Password, key or ssh-agent" },
+const actions: {
+  icon: ReactNode;
+  title: string;
+  desc: string;
+  run?: () => void;
+}[] = [
+  {
+    icon: <Plus />,
+    title: "New host",
+    desc: "Password, key or ssh-agent",
+    run: () => useHosts.getState().openEditor(null),
+  },
   {
     icon: <FileDown />,
     title: "Import SSH config",
     desc: "Bring hosts from ~/.ssh/config",
+    run: () => void importSshConfig(),
   },
   {
     icon: <Bot />,
@@ -41,15 +55,23 @@ export function Welcome() {
 
         <div className="mt-8 grid grid-cols-3 gap-3">
           {actions.map((a) => (
-            <div
+            <button
               key={a.title}
-              className="flex flex-col items-start gap-3 rounded-xl border bg-card p-4 shadow-xs"
+              type="button"
+              onClick={a.run}
+              disabled={!a.run}
+              className={cn(
+                "flex flex-col items-start gap-3 rounded-xl border bg-card p-4 text-left shadow-xs transition-all",
+                a.run
+                  ? "hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md"
+                  : "cursor-default",
+              )}
             >
               <div className="flex w-full items-center justify-between">
                 <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary [&_svg]:size-4">
                   {a.icon}
                 </span>
-                <Badge variant="outline">Phase 1</Badge>
+                {!a.run && <Badge variant="outline">Soon</Badge>}
               </div>
               <span>
                 <span className="block font-medium">{a.title}</span>
@@ -57,7 +79,7 @@ export function Welcome() {
                   {a.desc}
                 </span>
               </span>
-            </div>
+            </button>
           ))}
         </div>
 

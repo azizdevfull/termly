@@ -41,7 +41,7 @@ Goal: repo is ready for contributors.
 
 - [x] Cargo workspace: `termly-core` (SSH, vault, policy), `termly-mcp`, `termly-app` (Tauri)
 - [x] React + Vite frontend wired to Tauri commands
-- [ ] CI: build + test on Windows and macOS (GitHub Actions)
+- [x] CI: build + test on Windows and macOS (GitHub Actions)
 - [x] `README.md`, `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`
 - [x] Lint/format: `clippy`, `rustfmt`, `eslint`, `prettier`
 
@@ -51,10 +51,11 @@ Goal: an agent (Claude Code / Claude Desktop / Cursor) connects to Termly and sa
 This is the first public release.
 
 ### Host & secret management
-- [ ] Add / edit / delete hosts (alias, address, port, user, auth method, tags)
-- [ ] Import from `~/.ssh/config`
+- [x] Add / edit / delete hosts (alias, address, port, user, auth method, tags)
+- [x] Import from `~/.ssh/config`
 - [ ] Auth: password, private key, ssh-agent / Pageant
-- [ ] Encrypted local vault with master password
+- [x] Secrets in the OS keychain (Windows Credential Manager / macOS Keychain)
+- [ ] Optional master-password vault (needed for sync, Phase 5)
 - [ ] Host key verification (`known_hosts`), warn on change
 
 ### MCP server

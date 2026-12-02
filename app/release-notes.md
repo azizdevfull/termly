@@ -1,2 +1,4 @@
+- Hosts: add, edit and delete servers; passwords and key passphrases are kept in the OS keychain
+- Import hosts from ~/.ssh/config in one click
+- Per-host AI agent access level: read-only, ask or auto
 - Automatic updates: Termly checks GitHub Releases and installs new versions in one click
-- Check for updates manually by clicking the version in the status bar

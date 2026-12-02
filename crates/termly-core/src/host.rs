@@ -19,9 +19,9 @@ pub enum PermissionLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum AuthMethod {
-    /// Password stored in the vault under the host alias.
+    /// Password kept in the secret store under the host id.
     Password,
-    /// Private key file; its passphrase, if any, is stored in the vault.
+    /// Private key file; its passphrase, if any, is in the secret store.
     PrivateKey { path: PathBuf },
     /// System SSH agent (ssh-agent / Pageant).
     Agent,
@@ -30,6 +30,8 @@ pub enum AuthMethod {
 /// A server the user manages. Agents see only the alias, tags and status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Host {
+    /// Stable id; secrets are keyed by it so renaming the alias keeps them.
+    pub id: String,
     pub alias: String,
     pub address: String,
     pub port: u16,
@@ -89,6 +91,7 @@ mod tests {
 
     fn host() -> Host {
         Host {
+            id: "h1".into(),
             alias: "prod-api".into(),
             address: "203.0.113.10".into(),
             port: Host::DEFAULT_PORT,
@@ -149,7 +152,8 @@ mod tests {
 
     #[test]
     fn missing_permission_deserializes_to_ask() {
-        let json = r#"{"alias":"a","address":"h","port":22,"user":"u","auth":{"kind":"agent"}}"#;
+        let json =
+            r#"{"id":"h1","alias":"a","address":"h","port":22,"user":"u","auth":{"kind":"agent"}}"#;
         let h: Host = serde_json::from_str(json).unwrap();
         assert_eq!(h.permission, PermissionLevel::Ask);
         assert!(h.tags.is_empty());

@@ -19,6 +19,14 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 # generate_context! emits serde_json code for the plugins config.
 serde_json.workspace = true
+serde.workspace = true
+termly-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 [lints]
 workspace = true

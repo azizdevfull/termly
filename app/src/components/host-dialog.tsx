@@ -1,0 +1,407 @@
+import { useState, type ReactNode } from "react";
+import { Eye, EyeOff, Loader2, Server } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/misc";
+import {
+  useHosts,
+  type AuthMethod,
+  type Host,
+  type HostInput,
+  type PermissionLevel,
+} from "@/lib/hosts";
+import { cn } from "@/lib/utils";
+
+type AuthKind = AuthMethod["kind"];
+
+interface Form {
+  alias: string;
+  address: string;
+  port: string;
+  user: string;
+  authKind: AuthKind;
+  keyPath: string;
+  tags: string;
+  permission: PermissionLevel;
+}
+
+const blank: Form = {
+  alias: "",
+  address: "",
+  port: "22",
+  user: "root",
+  authKind: "private-key",
+  keyPath: "~/.ssh/id_ed25519",
+  tags: "",
+  permission: "ask",
+};
+
+function fromHost(h: Host): Form {
+  return {
+    alias: h.alias,
+    address: h.address,
+    port: String(h.port),
+    user: h.user,
+    authKind: h.auth.kind,
+    keyPath: h.auth.kind === "private-key" ? h.auth.path : blank.keyPath,
+    tags: h.tags.join(", "),
+    permission: h.permission,
+  };
+}
+
+const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
+  { value: "private-key", label: "Private key" },
+  { value: "password", label: "Password" },
+  { value: "agent", label: "SSH agent" },
+];
+
+const PERMISSION_OPTIONS: {
+  value: PermissionLevel;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: "read-only",
+    label: "Read-only",
+    hint: "Agents can only look: metrics, logs, status. Nothing that changes the server.",
+  },
+  {
+    value: "ask",
+    label: "Ask",
+    hint: "Every change an agent wants to make waits for your approval.",
+  },
+  {
+    value: "auto",
+    label: "Auto",
+    hint: "Safe changes run on their own; dangerous commands still wait for you.",
+  },
+];
+
+function Field({
+  label,
+  children,
+  className,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+  hint?: string;
+}) {
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      <Label>{label}</Label>
+      {children}
+      {hint && (
+        <span className="text-[11px] text-muted-foreground">{hint}</span>
+      )}
+    </div>
+  );
+}
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div
+      className="grid h-8 rounded-md bg-muted p-0.5 text-xs"
+      style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "rounded-[5px] font-medium transition-colors",
+            value === o.value
+              ? "bg-background shadow-sm"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SecretInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete="off"
+        className="pr-8"
+      />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        aria-label={show ? "Hide" : "Show"}
+        className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+      >
+        {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+    </div>
+  );
+}
+
+export function HostDialog() {
+  const editing = useHosts((s) => s.editing);
+  const { closeEditor } = useHosts.getState();
+  return (
+    <Dialog
+      open={editing !== undefined}
+      onOpenChange={(o) => !o && closeEditor()}
+    >
+      <DialogContent className="max-w-[560px]">
+        {editing !== undefined && (
+          // A fresh form per host, so its fields start from that host.
+          <HostForm key={editing?.id ?? "new"} editing={editing} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function HostForm({ editing }: { editing: Host | null }) {
+  const { save, closeEditor } = useHosts.getState();
+  const [form, setForm] = useState<Form>(() =>
+    editing ? fromHost(editing) : blank,
+  );
+  const [password, setPassword] = useState("");
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const set = <K extends keyof Form>(key: K, value: Form[K]) =>
+    setForm((f) => ({ ...f, [key]: value }));
+
+  const port = Number(form.port);
+  const portValid = Number.isInteger(port) && port > 0 && port < 65536;
+  const needsPassword =
+    form.authKind === "password" && !editing?.hasPassword && !password;
+  const canSave =
+    form.alias.trim() &&
+    form.address.trim() &&
+    form.user.trim() &&
+    portValid &&
+    (form.authKind !== "private-key" || form.keyPath.trim()) &&
+    !needsPassword;
+
+  async function submit() {
+    if (!canSave || busy) return;
+    const auth: AuthMethod =
+      form.authKind === "private-key"
+        ? { kind: "private-key", path: form.keyPath.trim() }
+        : { kind: form.authKind };
+    const input: HostInput = {
+      id: editing?.id,
+      alias: form.alias,
+      address: form.address,
+      port,
+      user: form.user,
+      auth,
+      tags: form.tags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+      permission: form.permission,
+    };
+    if (form.authKind === "password" && password) input.password = password;
+    if (form.authKind === "private-key" && passphrase)
+      input.passphrase = passphrase;
+
+    setBusy(true);
+    try {
+      const host = await save(input);
+      toast.success(editing ? `Saved ${host.alias}` : `Added ${host.alias}`);
+      closeEditor();
+    } catch (e) {
+      toast.error("Could not save host", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const permissionHint = PERMISSION_OPTIONS.find(
+    (o) => o.value === form.permission,
+  )?.hint;
+
+  return (
+    <>
+      <DialogHeader className="flex-row items-center gap-3">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-400 text-white shadow-sm">
+          <Server className="size-5" />
+        </span>
+        <div>
+          <DialogTitle>
+            {editing ? `Edit ${editing.alias}` : "New host"}
+          </DialogTitle>
+          <DialogDescription>
+            Passwords and passphrases go to the OS keychain, never to agents.
+          </DialogDescription>
+        </div>
+      </DialogHeader>
+
+      <form
+        id="host-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+        className="max-h-[62vh] space-y-4 overflow-y-auto px-5 pb-1"
+      >
+        <div className="grid grid-cols-6 gap-3">
+          <Field
+            label="Alias"
+            className="col-span-6"
+            hint="The name agents use for this server. Letters, digits, - _ ."
+          >
+            <Input
+              value={form.alias}
+              onChange={(e) => set("alias", e.target.value)}
+              placeholder="prod-api"
+              autoFocus
+            />
+          </Field>
+          <Field label="Address" className="col-span-4">
+            <Input
+              value={form.address}
+              onChange={(e) => set("address", e.target.value)}
+              placeholder="203.0.113.10 or server.example.com"
+              className="font-mono"
+            />
+          </Field>
+          <Field label="Port" className="col-span-2">
+            <Input
+              value={form.port}
+              onChange={(e) => set("port", e.target.value)}
+              inputMode="numeric"
+              aria-invalid={!portValid}
+              className="font-mono"
+            />
+          </Field>
+          <Field label="User" className="col-span-2">
+            <Input
+              value={form.user}
+              onChange={(e) => set("user", e.target.value)}
+              placeholder="root"
+            />
+          </Field>
+          <Field label="Authentication" className="col-span-4">
+            <Segmented
+              value={form.authKind}
+              options={AUTH_OPTIONS}
+              onChange={(v) => set("authKind", v)}
+            />
+          </Field>
+
+          {form.authKind === "private-key" && (
+            <>
+              <Field label="Private key file" className="col-span-4">
+                <Input
+                  value={form.keyPath}
+                  onChange={(e) => set("keyPath", e.target.value)}
+                  placeholder="~/.ssh/id_ed25519"
+                  className="font-mono text-xs"
+                />
+              </Field>
+              <Field
+                label="Passphrase"
+                className="col-span-2"
+                hint={editing?.hasPassphrase ? "Stored" : "Optional"}
+              >
+                <SecretInput
+                  value={passphrase}
+                  onChange={setPassphrase}
+                  placeholder={
+                    editing?.hasPassphrase ? "•••••• (unchanged)" : ""
+                  }
+                />
+              </Field>
+            </>
+          )}
+          {form.authKind === "password" && (
+            <Field label="Password" className="col-span-6">
+              <SecretInput
+                value={password}
+                onChange={setPassword}
+                placeholder={editing?.hasPassword ? "•••••• (unchanged)" : ""}
+              />
+            </Field>
+          )}
+          {form.authKind === "agent" && (
+            <p className="col-span-6 text-[11px] text-muted-foreground">
+              Uses keys loaded in ssh-agent (macOS) or Pageant / OpenSSH agent
+              (Windows).
+            </p>
+          )}
+
+          <Field
+            label="Tags"
+            className="col-span-6"
+            hint="Comma separated, e.g. prod, eu"
+          >
+            <Input
+              value={form.tags}
+              onChange={(e) => set("tags", e.target.value)}
+              placeholder="prod, api"
+            />
+          </Field>
+        </div>
+
+        <div className="rounded-lg border bg-muted/30 p-3">
+          <Field label="AI agent access" hint={permissionHint}>
+            <Segmented
+              value={form.permission}
+              options={PERMISSION_OPTIONS}
+              onChange={(v) => set("permission", v)}
+            />
+          </Field>
+        </div>
+      </form>
+
+      <DialogFooter>
+        <Button variant="ghost" size="sm" onClick={closeEditor}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          type="submit"
+          form="host-form"
+          disabled={!canSave || busy}
+        >
+          {busy && <Loader2 className="animate-spin" />}
+          {editing ? "Save" : "Add host"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}

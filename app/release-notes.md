@@ -1,4 +1,1 @@
-- **One token per agent.** Add Claude Code, Claude Desktop, Cursor and others as separate agents. Each shows by name in approvals and the activity log, and can be turned off, given a new token or removed on its own; turning one off stops what it is doing at once. Your existing setup keeps working as the "Default" agent.
-- **Your own rules.** Per host, per tag or everywhere: always ask, allow or deny a command or path pattern (`docker compose * restart`, `/etc/nginx/*`). Blocked commands stay blocked, read-only hosts stay read-only, and allow rules never match chained commands.
-- **read_file.** Agents can read files with line numbers, page by page. Files that may hold secrets (private keys, .env, /etc/shadow, cloud credentials) need your approval, and so do commands that read them.
-- **upload_file.** Agents can upload files they send, or files from your computer (always asks first). Missing folders are created, existing files are backed up, and the SHA-256 is checked after upload.
+- The host and tag picker in agent rules now uses Termly's own dropdown, so it is no longer white in dark mode

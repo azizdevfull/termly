@@ -5,6 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Label } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useHosts } from "@/lib/hosts";
 import {
   useMcp,
@@ -146,35 +156,45 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
       >
         <Label>New rule</Label>
         <div className="flex gap-2">
-          <select
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            aria-label="Where the rule applies"
-            className="h-8 w-40 shrink-0 rounded-md border border-input bg-background px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30"
-          >
-            <option value="all">All hosts</option>
-            {tags.length > 0 && (
-              <optgroup label="Tags">
-                {tags.map((t) => (
-                  <option key={t} value={scopeKey({ kind: "tag", tag: t })}>
-                    #{t}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {hosts.length > 0 && (
-              <optgroup label="Hosts">
-                {hosts.map((h) => (
-                  <option
-                    key={h.id}
-                    value={scopeKey({ kind: "host", id: h.id })}
-                  >
-                    {h.alias}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          <Select value={scope} onValueChange={setScope}>
+            <SelectTrigger
+              aria-label="Where the rule applies"
+              className="w-44 shrink-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All hosts</SelectItem>
+              {tags.length > 0 && (
+                <SelectGroup>
+                  <SelectSeparator />
+                  <SelectLabel>Tags</SelectLabel>
+                  {tags.map((t) => (
+                    <SelectItem
+                      key={t}
+                      value={scopeKey({ kind: "tag", tag: t })}
+                    >
+                      #{t}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+              {hosts.length > 0 && (
+                <SelectGroup>
+                  <SelectSeparator />
+                  <SelectLabel>Hosts</SelectLabel>
+                  {hosts.map((h) => (
+                    <SelectItem
+                      key={h.id}
+                      value={scopeKey({ kind: "host", id: h.id })}
+                    >
+                      {h.alias}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              )}
+            </SelectContent>
+          </Select>
           <Input
             value={pattern}
             onChange={(e) => setPattern(e.target.value)}

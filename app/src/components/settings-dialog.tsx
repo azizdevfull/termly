@@ -49,7 +49,7 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Terminal appearance. Changes apply to open tabs right away.
+            Terminal appearance and behaviour. Changes apply right away.
           </DialogDescription>
         </DialogHeader>
 
@@ -113,9 +113,71 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
               />
             </section>
           </div>
+
+          <section className="space-y-1 border-t pt-4">
+            <Toggle
+              checked={settings.autoReconnect}
+              onChange={(autoReconnect) => settings.set({ autoReconnect })}
+              label="Reconnect automatically"
+              hint="When a connection drops, try again with growing pauses until it is back."
+            />
+            <Toggle
+              checked={settings.restoreTabs}
+              onChange={(restoreTabs) => {
+                settings.set({ restoreTabs });
+                if (!restoreTabs) {
+                  try {
+                    localStorage.removeItem("termly.tabs");
+                  } catch {
+                    // Nothing saved to remove.
+                  }
+                }
+              }}
+              label="Restore tabs on start"
+              hint="Reopen the tabs and split panes you had open last time."
+            />
+          </section>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg px-1 py-2 hover:bg-accent/40">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors",
+          checked ? "bg-primary" : "bg-muted-foreground/30",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform",
+            checked && "translate-x-4",
+          )}
+        />
+      </button>
+      <span className="min-w-0">
+        <span className="block text-[13px] font-medium">{label}</span>
+        <span className="block text-xs text-muted-foreground">{hint}</span>
+      </span>
+    </label>
   );
 }
 

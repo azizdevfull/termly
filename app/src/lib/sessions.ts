@@ -72,3 +72,24 @@ export const resizeSession = (id: string, cols: number, rows: number) =>
   invoke("session_resize", { id, cols, rows });
 
 export const closeSession = (id: string) => invoke("session_close", { id });
+
+/** Pane id → its open session, for broadcast and snippets. */
+const paneSessions = new Map<string, string>();
+
+export function bindPane(paneId: string, sessionId: string | null) {
+  if (sessionId) paneSessions.set(paneId, sessionId);
+  else paneSessions.delete(paneId);
+}
+
+/** Types `data` into each pane that has an open session; returns how many. */
+export function sendToPanes(paneIds: string[], data: string): number {
+  let sent = 0;
+  for (const paneId of paneIds) {
+    const id = paneSessions.get(paneId);
+    if (id) {
+      writeSession(id, data);
+      sent++;
+    }
+  }
+  return sent;
+}

@@ -99,9 +99,9 @@ impl AppBackend {
                 Some(&host.id),
                 (&host.address, host.port, &host.user),
                 host.auth.clone(),
+                (None, None),
                 None,
-                None,
-                None,
+                host.jump.as_deref(),
             )?;
             (req, host.alias)
         };

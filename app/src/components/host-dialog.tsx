@@ -23,6 +23,14 @@ import {
   testHost,
   type PermissionLevel,
 } from "@/lib/hosts";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { folderNames } from "@/lib/folders";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +45,8 @@ interface Form {
   keyPath: string;
   tags: string;
   folder: string;
+  /** Jump host id, or "none". */
+  jump: string;
   permission: PermissionLevel;
 }
 
@@ -49,6 +59,7 @@ const blank: Form = {
   keyPath: "~/.ssh/id_ed25519",
   tags: "",
   folder: "",
+  jump: "none",
   permission: "ask",
 };
 
@@ -62,6 +73,7 @@ function fromHost(h: Host): Form {
     keyPath: h.auth.kind === "private-key" ? h.auth.path : blank.keyPath,
     tags: h.tags.join(", "),
     folder: h.folder ?? "",
+    jump: h.jump ?? "none",
     permission: h.permission,
   };
 }
@@ -185,6 +197,10 @@ export function HostDialog() {
 function HostForm({ editing }: { editing: Host | null }) {
   const allHosts = useHosts((s) => s.hosts);
   const folders = useMemo(() => folderNames(allHosts, []), [allHosts]);
+  const jumpCandidates = useMemo(
+    () => allHosts.filter((h) => h.id !== editing?.id),
+    [allHosts, editing?.id],
+  );
   const { save, closeEditor } = useHosts.getState();
   const [form, setForm] = useState<Form>(() =>
     editing
@@ -232,6 +248,7 @@ function HostForm({ editing }: { editing: Host | null }) {
         password: form.authKind === "password" ? password : undefined,
         passphrase: form.authKind === "private-key" ? passphrase : undefined,
         acceptFingerprint,
+        jump: form.jump === "none" ? null : form.jump,
       });
       setTest({ state: "done", outcome });
     } catch (e) {
@@ -266,6 +283,7 @@ function HostForm({ editing }: { editing: Host | null }) {
         .filter(Boolean),
       permission: form.permission,
       folder: form.folder.trim() || null,
+      jump: form.jump === "none" ? null : form.jump,
     };
     if (form.authKind === "password" && password) input.password = password;
     if (form.authKind === "private-key" && passphrase)
@@ -443,6 +461,29 @@ function HostForm({ editing }: { editing: Host | null }) {
               onChange={(e) => set("tags", e.target.value)}
               placeholder="prod, api"
             />
+          </Field>
+          <Field
+            label="Jump host"
+            className="col-span-6"
+            hint="Connect through another saved host first, like ssh -J (bastion)"
+          >
+            <Select value={form.jump} onValueChange={(v) => set("jump", v)}>
+              <SelectTrigger aria-label="Jump host">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Direct connection</SelectItem>
+                {jumpCandidates.length > 0 && <SelectSeparator />}
+                {jumpCandidates.map((h) => (
+                  <SelectItem key={h.id} value={h.id}>
+                    {h.alias}
+                    <span className="ml-2 font-mono text-[11px] text-muted-foreground">
+                      {h.user}@{h.address}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </Field>
         </div>
 

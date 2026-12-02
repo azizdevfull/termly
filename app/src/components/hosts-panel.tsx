@@ -14,6 +14,7 @@ import {
   Server,
   SquareTerminal,
   Trash2,
+  Columns2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { confirmDestructive } from "@/components/confirm-dialog";
@@ -219,6 +220,9 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => useTabs.getState().openTerminal(host)}>
           <SquareTerminal /> Open terminal
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => useTabs.getState().split("row", host)}>
+          <Columns2 /> Open in split
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host, true)}>
           <Plug /> Test connection

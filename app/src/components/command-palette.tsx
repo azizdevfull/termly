@@ -3,13 +3,18 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Activity,
   Bot,
+  Columns2,
   FileDown,
   Moon,
   Plus,
+  Radio,
   RefreshCw,
+  Rows2,
   Search,
   Server,
   Settings,
+  SquareChevronRight,
+  TextCursorInput,
 } from "lucide-react";
 import { create } from "zustand";
 import { openSettings } from "@/components/settings-dialog";
@@ -17,11 +22,12 @@ import { Kbd } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
+import { runSnippet, useSnippets } from "@/lib/snippets";
 import { useTabs } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
 
-type Mode = "all" | "hosts";
+type Mode = "all" | "hosts" | "snippets";
 
 export const usePalette = create<{ open: boolean; mode: Mode }>(() => ({
   open: false,
@@ -33,7 +39,7 @@ export const openPalette = (mode: Mode = "all") =>
 
 interface Item {
   id: string;
-  group: "Hosts" | "Actions";
+  group: "Hosts" | "Snippets" | "Actions";
   icon: ReactNode;
   label: string;
   hint?: string;
@@ -84,6 +90,7 @@ function Palette({
   close: () => void;
 }) {
   const hosts = useHosts((s) => s.hosts);
+  const snippets = useSnippets((s) => s.snippets);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
 
@@ -97,7 +104,47 @@ function Palette({
       run: () => useTabs.getState().openTerminal(h),
     }));
     if (mode === "hosts") return hostItems;
+    const snippetItems: Item[] = snippets.map((s) => ({
+      id: `snippet:${s.id}`,
+      group: "Snippets",
+      icon: <SquareChevronRight />,
+      label: s.name,
+      hint: s.command.split("\n")[0],
+      run: () => runSnippet(s),
+    }));
+    if (mode === "snippets") return snippetItems;
     const actions: Item[] = [
+      {
+        id: "split-right",
+        group: "Actions",
+        icon: <Columns2 />,
+        label: "Split right",
+        keys: "Ctrl Shift D",
+        run: () => useTabs.getState().split("row"),
+      },
+      {
+        id: "split-down",
+        group: "Actions",
+        icon: <Rows2 />,
+        label: "Split down",
+        keys: "Ctrl Shift E",
+        run: () => useTabs.getState().split("column"),
+      },
+      {
+        id: "broadcast",
+        group: "Actions",
+        icon: <Radio />,
+        label: "Toggle broadcast to all panes",
+        keys: "Ctrl Shift B",
+        run: () => useTabs.getState().toggleBroadcast(),
+      },
+      {
+        id: "snippets",
+        group: "Actions",
+        icon: <TextCursorInput />,
+        label: "Manage snippets",
+        run: () => useSnippets.getState().openDialog(true),
+      },
       {
         id: "new-host",
         group: "Actions",
@@ -151,8 +198,8 @@ function Palette({
         run: () => void checkForUpdates(true),
       },
     ];
-    return [...hostItems, ...actions];
-  }, [hosts, mode, onToggleTheme]);
+    return [...hostItems, ...snippetItems, ...actions];
+  }, [hosts, snippets, mode, onToggleTheme]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -196,7 +243,9 @@ function Palette({
           placeholder={
             mode === "hosts"
               ? "Open a terminal on…"
-              : "Search hosts and actions…"
+              : mode === "snippets"
+                ? "Run a snippet in the focused terminal…"
+                : "Search hosts, snippets and actions…"
           }
           className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />

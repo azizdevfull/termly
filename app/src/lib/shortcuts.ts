@@ -1,5 +1,6 @@
 import { openPalette } from "@/components/command-palette";
 import { openSettings } from "@/components/settings-dialog";
+import { useSnippets } from "@/lib/snippets";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
 import { useTabs } from "@/lib/tabs";
@@ -9,7 +10,11 @@ import { FONT_SIZE, useTerminalSettings } from "@/lib/terminal-settings";
 export const SHORTCUTS: [string, string][] = [
   ["Ctrl K", "Search hosts and actions"],
   ["Ctrl T", "Quick-open a terminal"],
-  ["Ctrl W", "Close tab"],
+  ["Ctrl W", "Close pane or tab"],
+  ["Ctrl Shift D / E", "Split right / down"],
+  ["Ctrl Shift ← →", "Move between panes"],
+  ["Ctrl Shift B", "Broadcast to all panes"],
+  ["Ctrl Shift S", "Run a snippet"],
   ["Ctrl Tab", "Next tab (Shift: previous)"],
   ["Ctrl 1…9", "Go to tab"],
   ["Ctrl Shift N", "New host"],
@@ -45,8 +50,18 @@ export function handleShortcut(e: KeyboardEvent): boolean {
 
   if (key === "k" && !shift) openPalette("all");
   else if (key === "t" && !shift) openPalette("hosts");
-  else if (key === "w") tabs.close(tabs.active);
-  else if (key === "tab") cycle(shift ? -1 : 1);
+  else if (key === "w") tabs.closeFocused();
+  else if (key === "d" && shift) tabs.split("row");
+  else if (key === "e" && shift) tabs.split("column");
+  else if (key === "b" && shift) tabs.toggleBroadcast();
+  else if ((key === "arrowright" || key === "arrowdown") && shift)
+    return tabs.cyclePane(1);
+  else if ((key === "arrowleft" || key === "arrowup") && shift)
+    return tabs.cyclePane(-1);
+  else if (key === "s" && shift) {
+    if (useSnippets.getState().snippets.length) openPalette("snippets");
+    else useSnippets.getState().openDialog(true);
+  } else if (key === "tab") cycle(shift ? -1 : 1);
   else if (key === "pagedown") cycle(1);
   else if (key === "pageup") cycle(-1);
   else if (!shift && /^[1-9]$/.test(key)) {

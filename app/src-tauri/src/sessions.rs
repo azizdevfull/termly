@@ -73,9 +73,9 @@ pub async fn session_open(
         Some(&host.id),
         (&host.address, host.port, &host.user),
         host.auth.clone(),
-        None,
-        None,
+        (None, None),
         input.accept_fingerprint,
+        host.jump.as_deref(),
     )
     .map_err(fail)?;
     let conn = ssh::connect(req, true).await?;

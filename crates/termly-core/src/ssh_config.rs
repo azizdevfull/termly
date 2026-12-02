@@ -1,7 +1,7 @@
 //! Reads concrete hosts out of an OpenSSH client config (`~/.ssh/config`).
 //!
 //! Supported: `Host` blocks with `HostName`, `User`, `Port`, `IdentityFile`,
-//! and defaults from a `Host *` block. Wildcard patterns, negations and
+//! `ProxyJump` to another imported alias, and defaults from a `Host *` block. Wildcard patterns, negations and
 //! `Match` blocks are skipped; `Include` is not followed.
 
 use std::path::Path;
@@ -14,6 +14,7 @@ struct Options {
     user: Option<String>,
     port: Option<String>,
     identity_file: Option<String>,
+    proxy_jump: Option<String>,
 }
 
 impl Options {
@@ -24,6 +25,7 @@ impl Options {
             "user" => &mut self.user,
             "port" => &mut self.port,
             "identityfile" => &mut self.identity_file,
+            "proxyjump" => &mut self.proxy_jump,
             _ => return,
         };
         if slot.is_none() {
@@ -92,13 +94,39 @@ pub fn parse(
     }
 
     let mut out = ParsedConfig::default();
+    let mut jumps: Vec<Option<String>> = Vec::new();
     for (aliases, opts) in blocks {
         for alias in aliases {
             match to_host(&alias, &opts, &defaults, home, default_user, &mut new_id) {
-                Ok(h) => out.hosts.push(h),
+                Ok(h) => {
+                    out.hosts.push(h);
+                    jumps.push(
+                        opts.proxy_jump
+                            .clone()
+                            .or_else(|| defaults.proxy_jump.clone()),
+                    );
+                }
                 Err(reason) => out.skipped.push(format!("{alias}: {reason}")),
             }
         }
+    }
+    // `ProxyJump bastion` (first hop of a chain) → that imported host's id.
+    let ids: Vec<(String, String)> = out
+        .hosts
+        .iter()
+        .map(|h| (h.alias.clone(), h.id.clone()))
+        .collect();
+    for (host, jump) in out.hosts.iter_mut().zip(jumps) {
+        let Some(jump) = jump.filter(|j| !j.eq_ignore_ascii_case("none")) else {
+            continue;
+        };
+        let hop = jump.split(',').next().unwrap_or_default().trim();
+        let hop = hop.rsplit_once('@').map_or(hop, |(_, h)| h);
+        let hop = hop.split(':').next().unwrap_or_default();
+        host.jump = ids
+            .iter()
+            .find(|(alias, id)| alias == hop && *id != host.id)
+            .map(|(_, id)| id.clone());
     }
     out
 }
@@ -151,6 +179,7 @@ fn to_host(
         tags: vec!["ssh-config".to_owned()],
         permission: PermissionLevel::default(),
         folder: None,
+        jump: None,
     };
     host.validate().map_err(|e| e.to_string())?;
     Ok(host)
@@ -191,6 +220,17 @@ mod tests {
                 path: PathBuf::from("/home/me/.ssh/prod")
             }
         );
+    }
+
+    #[test]
+    fn proxy_jump_points_at_imported_alias() {
+        let cfg = run(
+            "Host bastion\n  HostName 198.51.100.1\nHost db\n  ProxyJump ops@bastion:22\nHost web\n  ProxyJump elsewhere.example\n",
+        );
+        let id = |a: &str| cfg.hosts.iter().find(|h| h.alias == a).unwrap();
+        assert_eq!(id("db").jump.as_deref(), Some(id("bastion").id.as_str()));
+        assert_eq!(id("web").jump, None);
+        assert_eq!(id("bastion").jump, None);
     }
 
     #[test]

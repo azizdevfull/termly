@@ -10,6 +10,7 @@ import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
 import { SettingsDialog } from "@/components/settings-dialog";
+import { SnippetsDialog } from "@/components/snippets-dialog";
 import { StatusBar } from "@/components/status-bar";
 import { TabBar } from "@/components/tab-bar";
 import { TitleBar } from "@/components/title-bar";
@@ -22,7 +23,7 @@ import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
-import { TerminalView } from "@/views/terminal";
+import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 
 export function App() {
@@ -91,11 +92,9 @@ export function App() {
                     {t.kind === "welcome" ? (
                       <Welcome />
                     ) : (
-                      <TerminalView
-                        tabId={t.id}
-                        hostId={t.hostId}
-                        title={t.title}
-                        active={t.id === active}
+                      <TabView
+                        tab={t}
+                        visible={t.id === active}
                         theme={theme}
                       />
                     )}
@@ -128,6 +127,7 @@ export function App() {
       <ConfirmDialog />
       <AskDialog />
       <SettingsDialog theme={theme} />
+      <SnippetsDialog />
       <Toaster
         theme={theme}
         position="bottom-right"

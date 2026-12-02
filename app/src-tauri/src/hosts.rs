@@ -45,6 +45,8 @@ pub struct HostInput {
     permission: PermissionLevel,
     #[serde(default)]
     folder: Option<String>,
+    #[serde(default)]
+    jump: Option<String>,
     /// `None` keeps the stored password; `Some` replaces it.
     password: Option<String>,
     /// `None` keeps the stored passphrase; `Some("")` removes it.
@@ -100,7 +102,11 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
         tags: input.tags,
         permission: input.permission,
         folder: termly_core::normalize_folder(input.folder.as_deref()),
+        jump: input.jump.filter(|j| !j.trim().is_empty()),
     };
+    if let Some(jump) = &host.jump {
+        jump_chain(&state, jump, Some(&host.id))?;
+    }
     let host = state.hosts.save(host).map_err(|e| e.to_string())?;
 
     // Drop secrets the chosen auth method no longer uses.
@@ -176,7 +182,21 @@ pub fn ssh_config_import(state: State<'_, AppState>) -> CmdResult<ImportResult> 
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "root".to_owned());
-    let parsed = ssh_config::parse(&text, home, &user, termly_core::new_host_id);
+    let mut parsed = ssh_config::parse(&text, home, &user, termly_core::new_host_id);
+    // A jump to an alias that is already saved points at the saved host.
+    let saved = state.hosts.list();
+    let aliases: Vec<(String, String)> = parsed
+        .hosts
+        .iter()
+        .map(|h| (h.id.clone(), h.alias.clone()))
+        .collect();
+    for host in &mut parsed.hosts {
+        let Some(jump) = &host.jump else { continue };
+        let alias = aliases.iter().find(|(id, _)| id == jump).map(|(_, a)| a);
+        if let Some(existing) = alias.and_then(|a| saved.iter().find(|s| &s.alias == a)) {
+            host.jump = Some(existing.id.clone());
+        }
+    }
     let report = state
         .hosts
         .import(parsed.hosts)
@@ -202,18 +222,67 @@ pub struct TestInput {
     passphrase: Option<String>,
     /// Fingerprint the user approved after a previous `unknown-host-key`.
     accept_fingerprint: Option<String>,
+    #[serde(default)]
+    jump: Option<String>,
 }
 
 /// Builds a connect request; typed secrets win over stored ones.
+/// Password and passphrase typed in the host dialog, used before stored ones.
+pub type Typed = (Option<String>, Option<String>);
+
+/// Most jump hosts in a chain (`a` via `b` via `c` …).
+const MAX_JUMPS: usize = 4;
+
+/// The saved hosts to go through, nearest to this computer last; checks
+/// that each exists and that the chain has no loop.
+fn jump_chain(state: &AppState, first: &str, target: Option<&str>) -> CmdResult<Vec<Host>> {
+    let mut chain: Vec<Host> = Vec::new();
+    let mut next = Some(first.to_owned());
+    while let Some(id) = next {
+        if target == Some(id.as_str()) || chain.iter().any(|h| h.id == id) {
+            return Err("The jump hosts form a loop".into());
+        }
+        if chain.len() == MAX_JUMPS {
+            return Err(format!("At most {MAX_JUMPS} jump hosts in a row"));
+        }
+        let host = state
+            .hosts
+            .get(&id)
+            .ok_or("The jump host was removed; pick another one")?;
+        next = host.jump.clone();
+        chain.push(host);
+    }
+    Ok(chain)
+}
+
 pub fn connect_request(
     state: &AppState,
     id: Option<&str>,
     target: (&str, u16, &str),
     auth: AuthMethod,
-    typed_password: Option<String>,
-    typed_passphrase: Option<String>,
+    typed: Typed,
     accept_fingerprint: Option<String>,
+    jump: Option<&str>,
 ) -> CmdResult<ConnectRequest> {
+    let (typed_password, typed_passphrase) = typed;
+    let mut via = None;
+    if let Some(first) = jump {
+        // Build from the far end: the last hop connects directly.
+        for hop in jump_chain(state, first, id)?.into_iter().rev() {
+            let mut req = connect_request(
+                state,
+                Some(&hop.id),
+                (&hop.address, hop.port, &hop.user),
+                hop.auth.clone(),
+                (None, None),
+                accept_fingerprint.clone(),
+                None,
+            )
+            .map_err(|e| format!("jump host {}: {e}", hop.alias))?;
+            req.jump = via.take();
+            via = Some(Box::new(req));
+        }
+    }
     let stored = |kind| id.and_then(|id| state.secrets.get(&secret_key(id, kind)));
     let credentials = match expand_key_path(auth, state.home.as_deref()) {
         AuthMethod::Password => Credentials::Password(
@@ -240,6 +309,7 @@ pub fn connect_request(
         key_dirs: state.home.iter().map(|h| h.join(".ssh")).collect(),
         fallback_key_dirs: Some(Box::new(crate::wsl::ssh_dirs)),
         accept_fingerprint,
+        jump: via,
     })
 }
 
@@ -250,9 +320,9 @@ pub async fn host_test(state: State<'_, AppState>, input: TestInput) -> CmdResul
         input.id.as_deref(),
         (&input.address, input.port, &input.user),
         input.auth,
-        input.password,
-        input.passphrase,
+        (input.password, input.passphrase),
         input.accept_fingerprint,
+        input.jump.as_deref().filter(|j| !j.is_empty()),
     )?;
     Ok(ssh::test_connection(req).await)
 }

@@ -46,6 +46,8 @@ pub struct ConnectRequest {
     pub fallback_key_dirs: Option<FallbackKeyDirs>,
     /// Fingerprint the user approved after an `unknown-host-key` outcome.
     pub accept_fingerprint: Option<String>,
+    /// Connect through this host first (`ProxyJump`); it may have its own jump.
+    pub jump: Option<Box<ConnectRequest>>,
 }
 
 /// Where host keys are looked up and learned.
@@ -71,12 +73,17 @@ pub enum TestOutcome {
     UnknownHostKey {
         fingerprint: String,
         algorithm: String,
+        /// Set when the key belongs to a jump host, not the target.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     /// The server presents a different key than recorded. Possible MITM.
     #[serde(rename_all = "camelCase")]
     HostKeyChanged {
         fingerprint: String,
         algorithm: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        via: Option<String>,
     },
     AuthFailed {
         tried: Vec<String>,
@@ -284,6 +291,8 @@ fn error(message: String) -> TestOutcome {
 pub struct Connection {
     handle: Handle<Verifier>,
     pub auth_method: String,
+    /// The jump host connection carrying this one; kept alive with it.
+    _jump: Option<Box<Connection>>,
 }
 
 /// Result of a non-interactive command.
@@ -299,7 +308,7 @@ pub struct ExecOutput {
 impl Connection {
     /// The server or network dropped the connection.
     pub fn is_closed(&self) -> bool {
-        self.handle.is_closed()
+        self.handle.is_closed() || self._jump.as_ref().is_some_and(|j| j.is_closed())
     }
 
     /// Runs `command` without a PTY, feeding `stdin` if given. Each stream
@@ -358,7 +367,53 @@ impl Connection {
 
 /// Connects and authenticates. `Err` is never `TestOutcome::Ok`.
 /// `interactive` keeps idle connections alive instead of timing them out.
+/// Marks an outcome as coming from the jump host `via`.
+fn through_jump(outcome: TestOutcome, via: &str) -> TestOutcome {
+    match outcome {
+        TestOutcome::UnknownHostKey {
+            fingerprint,
+            algorithm,
+            via: inner,
+        } => TestOutcome::UnknownHostKey {
+            fingerprint,
+            algorithm,
+            via: Some(inner.unwrap_or_else(|| via.to_owned())),
+        },
+        TestOutcome::HostKeyChanged {
+            fingerprint,
+            algorithm,
+            via: inner,
+        } => TestOutcome::HostKeyChanged {
+            fingerprint,
+            algorithm,
+            via: Some(inner.unwrap_or_else(|| via.to_owned())),
+        },
+        TestOutcome::AuthFailed { tried } => error(format!(
+            "jump host {via}: authentication failed (tried {})",
+            tried.join(", ")
+        )),
+        TestOutcome::Error { message } => error(format!("jump host {via}: {message}")),
+        ok @ TestOutcome::Ok { .. } => ok,
+    }
+}
+
+/// Opens an authenticated connection, through the jump host chain if any.
 pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connection, TestOutcome> {
+    Box::pin(connect_inner(req, interactive)).await
+}
+
+async fn connect_inner(req: ConnectRequest, interactive: bool) -> Result<Connection, TestOutcome> {
+    let jump = match req.jump {
+        Some(jump) => {
+            let via = jump.address.clone();
+            Some(
+                connect(*jump, interactive)
+                    .await
+                    .map_err(|o| through_jump(o, &via))?,
+            )
+        }
+        None => None,
+    };
     let verdict = Arc::new(Mutex::new(None));
     let verifier = Verifier {
         host: req.address.clone(),
@@ -370,7 +425,8 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
     let config = Arc::new(if interactive {
         client::Config {
             inactivity_timeout: None,
-            keepalive_interval: Some(Duration::from_secs(30)),
+            // A dead link is noticed within ~45 s, so the UI can reconnect.
+            keepalive_interval: Some(Duration::from_secs(15)),
             keepalive_max: 3,
             // Keystrokes are tiny packets; Nagle would hold each one back.
             nodelay: true,
@@ -383,7 +439,24 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
         }
     });
 
-    let dial = client::connect(config, (req.address.as_str(), req.port), verifier);
+    let address = req.address.clone();
+    let dial = async {
+        match &jump {
+            Some(j) => {
+                let tunnel = j
+                    .handle
+                    .channel_open_direct_tcpip(
+                        address.as_str(),
+                        u32::from(req.port),
+                        "127.0.0.1",
+                        0,
+                    )
+                    .await?;
+                client::connect_stream(config, tunnel.into_stream(), verifier).await
+            }
+            None => client::connect(config, (address.as_str(), req.port), verifier).await,
+        }
+    };
     let mut handle = match tokio::time::timeout(CONNECT_TIMEOUT, dial).await {
         Err(_) => {
             return Err(error(format!(
@@ -401,6 +474,7 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
                 }) => TestOutcome::UnknownHostKey {
                     fingerprint,
                     algorithm,
+                    via: None,
                 },
                 Some(KeyVerdict::Changed {
                     fingerprint,
@@ -408,6 +482,7 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
                 }) => TestOutcome::HostKeyChanged {
                     fingerprint,
                     algorithm,
+                    via: None,
                 },
                 Some(KeyVerdict::Failed(why)) => error(format!("host key check failed: {why}")),
                 _ => error(e.to_string()),
@@ -429,6 +504,7 @@ pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connectio
         Ok(Ok(Ok(auth_method))) => Ok(Connection {
             handle,
             auth_method,
+            _jump: jump.map(Box::new),
         }),
     }
 }
@@ -847,6 +923,7 @@ mod tests {
         let o = TestOutcome::UnknownHostKey {
             fingerprint: "SHA256:x".into(),
             algorithm: "ssh-ed25519".into(),
+            via: None,
         };
         assert_eq!(
             serde_json::to_string(&o).unwrap(),
@@ -870,6 +947,7 @@ mod live {
             key_dirs: vec![],
             fallback_key_dirs: None,
             accept_fingerprint: accept,
+            jump: None,
         }
     }
 
@@ -920,6 +998,8 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         sizes: Arc<Mutex<Vec<(u32, u32)>>>,
         /// Set by an exec request: input is collected and echoed on EOF.
         exec: Arc<Mutex<Option<PendingExec>>>,
+        /// Jump-host channels; their data belongs to the forwarded stream.
+        forwarded: Arc<Mutex<Vec<ChannelId>>>,
     }
 
     impl server::Handler for Echo {
@@ -931,6 +1011,29 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             } else {
                 Auth::reject()
             })
+        }
+
+        /// Acts as a jump host: forwards the channel to a local TCP port.
+        async fn channel_open_direct_tcpip(
+            &mut self,
+            channel: Channel<Msg>,
+            host: &str,
+            port: u32,
+            _: &str,
+            _: u32,
+            reply: server::ChannelOpenHandle,
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            let target = format!("{host}:{port}");
+            self.forwarded.lock().unwrap().push(channel.id());
+            reply.accept().await;
+            tokio::spawn(async move {
+                if let Ok(mut tcp) = tokio::net::TcpStream::connect(target).await {
+                    let mut stream = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
+                }
+            });
+            Ok(())
         }
 
         async fn channel_open_session(
@@ -1011,6 +1114,9 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             data: &[u8],
             s: &mut Session,
         ) -> Result<(), Self::Error> {
+            if self.forwarded.lock().unwrap().contains(&ch) {
+                return Ok(());
+            }
             if let Some((_, input)) = self.exec.lock().unwrap().as_mut() {
                 input.extend_from_slice(data);
                 return Ok(());
@@ -1032,8 +1138,8 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         }
     }
 
-    /// Starts the echo server and connects to it.
-    async fn serve(echo: Echo, dir: &Path) -> Connection {
+    /// Starts an echo server for one connection; returns its port and key fingerprint.
+    async fn listen(echo: Echo) -> (u16, String) {
         let host_key = keys::decode_secret_key(HOST_KEY, None).unwrap();
         let fp = fingerprint(host_key.public_key());
         let config = Arc::new(server::Config {
@@ -1047,7 +1153,11 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             let running = server::run_stream(config, socket, echo).await.unwrap();
             let _ = running.await;
         });
-        let req = ConnectRequest {
+        (port, fp)
+    }
+
+    fn request(port: u16, accept: Option<String>, dir: &Path) -> ConnectRequest {
+        ConnectRequest {
             address: "127.0.0.1".into(),
             port,
             user: "me".into(),
@@ -1058,8 +1168,15 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             }),
             key_dirs: vec![],
             fallback_key_dirs: None,
-            accept_fingerprint: Some(fp),
-        };
+            accept_fingerprint: accept,
+            jump: None,
+        }
+    }
+
+    /// Starts the echo server and connects to it.
+    async fn serve(echo: Echo, dir: &Path) -> Connection {
+        let (port, fp) = listen(echo).await;
+        let req = request(port, Some(fp), dir);
         let conn = connect(req, true).await.unwrap_or_else(|o| panic!("{o:?}"));
         assert_eq!(conn.auth_method, "password");
         conn
@@ -1081,6 +1198,34 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         let cut = conn.run("ls", None, 4).await.unwrap();
         assert_eq!(cut.stdout, "ran:");
         assert!(cut.truncated);
+        assert!(!conn.is_closed());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn connects_through_a_jump_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let (target_port, fp) = listen(Echo::default()).await;
+        let (jump_port, _) = listen(Echo::default()).await;
+
+        // First attempt: the jump host's key is unknown and reported as such.
+        let mut req = request(target_port, None, dir.path());
+        req.jump = Some(Box::new(request(jump_port, None, dir.path())));
+        match connect(req, false).await {
+            Err(TestOutcome::UnknownHostKey { via, .. }) => {
+                assert_eq!(via.as_deref(), Some("127.0.0.1"));
+            }
+            other => panic!("expected the jump host's key, got {:?}", other.err()),
+        }
+
+        let (target_port, _) = listen(Echo::default()).await;
+        let (jump_port, _) = listen(Echo::default()).await;
+        let mut req = request(target_port, Some(fp.clone()), dir.path());
+        req.jump = Some(Box::new(request(jump_port, Some(fp), dir.path())));
+        let conn = connect(req, false)
+            .await
+            .unwrap_or_else(|o| panic!("{o:?}"));
+        let out = conn.run("hostname", None, 1024).await.unwrap();
+        assert_eq!(out.stdout, "ran:hostname\n");
         assert!(!conn.is_closed());
     }
 

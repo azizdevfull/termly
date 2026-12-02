@@ -105,12 +105,12 @@ Goal: Termly is also a daily-driver SSH client for humans.
 
 - [x] Terminal tabs: xterm.js, PTY, resize, reconnect
 - [x] Terminal themes, font size, cursor style
-- [ ] Split panes
-- [ ] Session restore and auto-reconnect
+- [x] Split panes (up to 4 per tab)
+- [x] Session restore and auto-reconnect
 - [ ] SFTP dual-pane file manager, drag-and-drop
 - [ ] Port forwarding: local / remote / dynamic (SOCKS)
-- [ ] Jump host / ProxyJump
-- [ ] Snippets and broadcast to multiple hosts
+- [x] Jump host / ProxyJump (chains, imported from ~/.ssh/config)
+- [x] Snippets and broadcast to multiple hosts
 - [x] Command palette (`Ctrl/Cmd+K`) and keyboard shortcuts
 - [ ] Key generator (ed25519), Touch ID / Windows Hello unlock
 

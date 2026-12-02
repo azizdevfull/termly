@@ -1,5 +1,5 @@
-import { Home, SquareTerminal, X } from "lucide-react";
-import { useTabs } from "@/lib/tabs";
+import { Columns2, Home, Radio, SquareTerminal, X } from "lucide-react";
+import { tabTitle, useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 export function TabBar() {
@@ -11,8 +11,11 @@ export function TabBar() {
     <div className="flex h-10 shrink-0 items-end gap-0.5 border-b bg-sidebar px-1.5">
       <div className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto [scrollbar-width:none]">
         {tabs.map((t) => {
-          const Icon = t.kind === "welcome" ? Home : SquareTerminal;
+          const split = t.kind === "terminal" && t.panes.length > 1;
+          const Icon =
+            t.kind === "welcome" ? Home : split ? Columns2 : SquareTerminal;
           const isActive = t.id === active;
+          const title = tabTitle(t);
           return (
             <div
               key={t.id}
@@ -38,11 +41,17 @@ export function TabBar() {
                   t.kind === "terminal" && "text-emerald-500",
                 )}
               />
-              <span className="truncate">{t.title}</span>
+              <span className="truncate">{title}</span>
+              {t.kind === "terminal" && t.broadcast && (
+                <Radio
+                  className="size-3.5 shrink-0 text-warning"
+                  aria-label="Broadcast on"
+                />
+              )}
               {t.kind === "terminal" ? (
                 <button
                   type="button"
-                  aria-label={`Close ${t.title}`}
+                  aria-label={`Close ${title}`}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => close(t.id)}
                   className={cn(

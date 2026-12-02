@@ -236,6 +236,7 @@ mod tests {
             tags: vec![],
             permission: PermissionLevel::Ask,
             folder: None,
+            jump: None,
         }
     }
 

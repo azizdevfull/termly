@@ -3,14 +3,16 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { Loader2, Pencil, RotateCw, X } from "lucide-react";
+import { Loader2, Pencil, RotateCw, WifiOff, X } from "lucide-react";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { useHosts } from "@/lib/hosts";
 import {
+  bindPane,
   closeSession,
   openSession,
   resizeSession,
+  sendToPanes,
   writeSession,
   type OpenFailure,
 } from "@/lib/sessions";
@@ -23,19 +25,33 @@ type Phase =
   | { state: "connecting" }
   | { state: "open" }
   | { state: "closed"; exitStatus: number | null }
-  | { state: "failed"; failure: OpenFailure };
+  | { state: "failed"; failure: OpenFailure }
+  /** Connection dropped; the next try starts at `at`. */
+  | { state: "waiting"; attempt: number; at: number };
+
+/** Pause before each automatic retry, in seconds; the last one repeats. */
+const RETRY_DELAYS = [1, 2, 4, 8, 15, 30];
+const MAX_RETRIES = 40;
+
+const DIM = (text: string) => `\r\n\x1b[2m${text}\x1b[0m\r\n`;
 
 export function TerminalView({
   tabId,
+  paneId,
   hostId,
   title,
-  active,
+  visible,
+  focused,
   theme,
 }: {
   tabId: string;
+  paneId: string;
   hostId: string;
   title: string;
-  active: boolean;
+  /** Its tab is the active one. */
+  visible: boolean;
+  /** It is the tab's focused pane. */
+  focused: boolean;
   theme: Theme;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -43,13 +59,20 @@ export function TerminalView({
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
   const acceptRef = useRef<string | undefined>(undefined);
+  /** Consecutive automatic retries since the connection dropped. */
+  const retryRef = useRef(0);
   const settings = useTerminalSettings();
   const colors = resolveScheme(settings.scheme, theme).colors;
   const initial = useRef({ colors, settings });
   const [phase, setPhase] = useState<Phase>({ state: "connecting" });
   const [attempt, setAttempt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const focusRef = useRef(false);
+  useEffect(() => {
+    focusRef.current = visible && focused;
+  });
 
-  // The xterm instance lives as long as the tab.
+  // The xterm instance lives as long as the pane.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -100,6 +123,14 @@ export function TerminalView({
     });
 
     const input = term.onData((data) => {
+      const tab = useTabs.getState().tabs.find((t) => t.id === tabId);
+      if (tab?.kind === "terminal" && tab.broadcast) {
+        sendToPanes(
+          tab.panes.map((p) => p.id),
+          data,
+        );
+        return;
+      }
       const id = sessionRef.current;
       if (id) writeSession(id, data);
     });
@@ -107,6 +138,8 @@ export function TerminalView({
       const id = sessionRef.current;
       if (id) void resizeSession(id, cols, rows).catch(() => {});
     });
+    const onFocus = () => useTabs.getState().focusPane(tabId, paneId);
+    term.textarea?.addEventListener("focus", onFocus);
     const observer = new ResizeObserver(() => fit.fit());
     observer.observe(el);
     // The font may load after the first measure.
@@ -114,13 +147,14 @@ export function TerminalView({
 
     return () => {
       observer.disconnect();
+      term.textarea?.removeEventListener("focus", onFocus);
       input.dispose();
       resized.dispose();
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
     };
-  }, []);
+  }, [tabId, paneId]);
 
   useEffect(() => {
     const term = termRef.current;
@@ -134,12 +168,12 @@ export function TerminalView({
   }, [colors, settings.cursorStyle, settings.fontSize]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!visible) return;
     fitRef.current?.fit();
-    termRef.current?.focus();
-  }, [active]);
+    if (focused) termRef.current?.focus();
+  }, [visible, focused]);
 
-  // One SSH session per attempt; reconnect bumps `attempt`.
+  // One SSH session per attempt; reconnecting bumps `attempt`.
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
@@ -148,6 +182,17 @@ export function TerminalView({
     let opened: string | null = null;
     const acceptFingerprint = acceptRef.current;
     acceptRef.current = undefined;
+
+    const retryLater = () => {
+      const n = ++retryRef.current;
+      if (n > MAX_RETRIES) {
+        retryRef.current = 0;
+        setPhase({ state: "closed", exitStatus: null });
+        return;
+      }
+      const delay = RETRY_DELAYS[Math.min(n - 1, RETRY_DELAYS.length - 1)];
+      setPhase({ state: "waiting", attempt: n, at: Date.now() + delay * 1000 });
+    };
 
     openSession({
       hostId,
@@ -158,7 +203,18 @@ export function TerminalView({
       onStatus: (s) => {
         ended = true;
         sessionRef.current = null;
-        if (!disposed) setPhase({ state: "closed", exitStatus: s.exitStatus });
+        bindPane(paneId, null);
+        if (disposed) return;
+        // No exit status: the link died rather than the shell exiting.
+        if (
+          s.exitStatus === null &&
+          useTerminalSettings.getState().autoReconnect
+        ) {
+          term.write(DIM("[connection lost]"));
+          retryLater();
+        } else {
+          setPhase({ state: "closed", exitStatus: s.exitStatus });
+        }
       },
     })
       .then((o) => {
@@ -169,27 +225,61 @@ export function TerminalView({
         opened = o.sessionId;
         if (ended) return;
         sessionRef.current = o.sessionId;
+        bindPane(paneId, o.sessionId);
+        if (retryRef.current > 0) term.write(DIM("[reconnected]"));
+        retryRef.current = 0;
         setPhase({ state: "open" });
-        term.focus();
+        if (focusRef.current) term.focus();
         // The pane may have been resized while connecting.
         void resizeSession(o.sessionId, term.cols, term.rows).catch(() => {});
       })
       .catch((failure: OpenFailure) => {
-        if (!disposed) setPhase({ state: "failed", failure });
+        if (disposed) return;
+        // While retrying, only network errors are worth another try.
+        if (retryRef.current > 0 && failure.status === "error") retryLater();
+        else {
+          retryRef.current = 0;
+          setPhase({ state: "failed", failure });
+        }
       });
 
     return () => {
       disposed = true;
       sessionRef.current = null;
+      bindPane(paneId, null);
       if (opened) void closeSession(opened);
     };
-  }, [attempt, hostId]);
+  }, [attempt, hostId, paneId]);
+
+  // Countdown to the next automatic retry; going online retries at once.
+  const waiting = phase.state === "waiting" ? phase : null;
+  useEffect(() => {
+    if (!waiting) return;
+    const retry = () => {
+      setPhase({ state: "connecting" });
+      setAttempt((a) => a + 1);
+    };
+    const timer = setTimeout(retry, Math.max(0, waiting.at - Date.now()));
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    window.addEventListener("online", retry);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(tick);
+      window.removeEventListener("online", retry);
+    };
+  }, [waiting]);
 
   const reconnect = (acceptFingerprint?: string) => {
     acceptRef.current = acceptFingerprint;
+    retryRef.current = 0;
     termRef.current?.write("\r\n");
     setPhase({ state: "connecting" });
     setAttempt((a) => a + 1);
+  };
+
+  const stopRetrying = () => {
+    retryRef.current = 0;
+    setPhase({ state: "closed", exitStatus: null });
   };
 
   const editHost = () => {
@@ -197,17 +287,41 @@ export function TerminalView({
     if (host) useHosts.getState().openEditor(host);
   };
 
+  const closePane = () => useTabs.getState().closePane(tabId, paneId);
+
   return (
     <div
       className="relative h-full"
       style={{ background: colors.background }}
-      data-tab={tabId}
+      data-pane={paneId}
     >
       <div ref={box} className="absolute inset-0 py-2 pr-1 pl-3" />
 
       {phase.state === "connecting" && (
         <div className="pointer-events-none absolute top-3 right-4 flex items-center gap-2 rounded-md border bg-popover/90 px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
           <Loader2 className="size-3.5 animate-spin" /> Connecting to {title}…
+        </div>
+      )}
+
+      {phase.state === "waiting" && (
+        <div className="absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-popover/95 px-4 py-2 text-[13px]">
+          <WifiOff className="size-4 shrink-0 text-warning" />
+          <span className="min-w-0 truncate">
+            Connection to {title} lost. Reconnecting in{" "}
+            {Math.max(0, Math.ceil((phase.at - now) / 1000))}s
+            <span className="text-muted-foreground">
+              {" "}
+              · attempt {phase.attempt}
+            </span>
+          </span>
+          <span className="ml-auto flex shrink-0 gap-2">
+            <Button variant="ghost" size="sm" onClick={stopRetrying}>
+              Stop
+            </Button>
+            <Button size="sm" onClick={() => reconnect()}>
+              <RotateCw /> Now
+            </Button>
+          </span>
         </div>
       )}
 
@@ -240,12 +354,8 @@ export function TerminalView({
             {phase.exitStatus !== null && ` (exit ${phase.exitStatus})`}
           </span>
           <span className="ml-auto flex gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => useTabs.getState().close(tabId)}
-            >
-              <X /> Close tab
+            <Button variant="ghost" size="sm" onClick={closePane}>
+              <X /> Close
             </Button>
             <Button size="sm" onClick={() => reconnect()} autoFocus>
               <RotateCw /> Reconnect

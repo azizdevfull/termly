@@ -19,6 +19,8 @@ export interface Host {
   permission: PermissionLevel;
   /** Folder in the host list; absent at the top level. */
   folder?: string | null;
+  /** Id of the saved host to connect through first. */
+  jump?: string | null;
   hasPassword: boolean;
   hasPassphrase: boolean;
 }
@@ -33,6 +35,7 @@ export interface HostInput {
   tags: string[];
   permission: PermissionLevel;
   folder?: string | null;
+  jump?: string | null;
   /** Omitted keeps the stored password. */
   password?: string;
   /** Omitted keeps the stored passphrase; "" removes it. */
@@ -53,8 +56,19 @@ export type TestOutcome =
       authMethod: string;
       server: string | null;
     }
-  | { status: "unknown-host-key"; fingerprint: string; algorithm: string }
-  | { status: "host-key-changed"; fingerprint: string; algorithm: string }
+  | {
+      status: "unknown-host-key";
+      fingerprint: string;
+      algorithm: string;
+      /** Set when the key belongs to a jump host. */
+      via?: string;
+    }
+  | {
+      status: "host-key-changed";
+      fingerprint: string;
+      algorithm: string;
+      via?: string;
+    }
   | { status: "auth-failed"; tried: string[] }
   | { status: "error"; message: string };
 
@@ -67,6 +81,7 @@ export interface TestInput {
   password?: string;
   passphrase?: string;
   acceptFingerprint?: string;
+  jump?: string | null;
 }
 
 export async function testHost(input: TestInput): Promise<TestOutcome> {

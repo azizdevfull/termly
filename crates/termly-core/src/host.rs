@@ -44,6 +44,9 @@ pub struct Host {
     /// Folder in the host list; `None` is the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Id of a saved host to connect through first (`ProxyJump`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
 }
 
 /// Longest folder name, in characters.
@@ -76,6 +79,8 @@ pub enum HostError {
     EmptyUser,
     #[error("folder name must be 1 to {MAX_FOLDER_LEN} characters without line breaks")]
     InvalidFolder,
+    #[error("a host cannot be its own jump host")]
+    SelfJump,
 }
 
 impl Host {
@@ -107,6 +112,9 @@ impl Host {
         {
             return Err(HostError::InvalidFolder);
         }
+        if self.jump.as_deref() == Some(self.id.as_str()) {
+            return Err(HostError::SelfJump);
+        }
         Ok(())
     }
 }
@@ -126,6 +134,7 @@ mod tests {
             tags: vec!["prod".into()],
             permission: PermissionLevel::default(),
             folder: None,
+            jump: None,
         }
     }
 
@@ -164,6 +173,13 @@ mod tests {
                 HostError::EmptyAddress,
             ),
             (Host { port: 0, ..host() }, HostError::ZeroPort),
+            (
+                Host {
+                    jump: Some("h1".into()),
+                    ..host()
+                },
+                HostError::SelfJump,
+            ),
             (
                 Host {
                     folder: Some("a\nb".into()),

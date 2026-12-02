@@ -54,7 +54,11 @@ export function TestResult({
           <div className="flex items-start gap-2.5">
             <KeyRound className="mt-0.5 size-4 shrink-0 text-warning" />
             <div className="min-w-0 flex-1">
-              <p className="font-medium">First connection to this server</p>
+              <p className="font-medium">
+                {o.via
+                  ? `First connection to jump host ${o.via}`
+                  : "First connection to this server"}
+              </p>
               <p className="text-xs text-muted-foreground">
                 Check that this {o.algorithm} fingerprint matches the server
                 before trusting it.
@@ -77,7 +81,9 @@ export function TestResult({
           <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
           <div className="min-w-0">
             <p className="font-medium text-destructive">
-              Server key has changed
+              {o.via
+                ? `Key of jump host ${o.via} has changed`
+                : "Server key has changed"}
             </p>
             <p className="text-xs text-muted-foreground">
               The server presents a different key than the one recorded. This

@@ -1,1 +1,6 @@
-- upload_file with a `mode` now works on macOS and BSD servers (their chmod took the `--` separator for a file name)
+- **Split panes.** Up to 4 terminals in one tab: Ctrl+Shift+D splits right, Ctrl+Shift+E splits down, Ctrl+Shift+arrows move between panes, Ctrl+W closes the focused pane. Right-click a host → "Open in split" to put another server next to the current one.
+- **Broadcast.** Ctrl+Shift+B sends what you type to every pane of the tab, for running the same thing on several servers.
+- **Snippets.** Save commands you use often and run them with Ctrl+Shift+S, in the focused pane, every pane of the tab, or every open terminal.
+- **Auto-reconnect.** When a connection drops, the terminal reconnects by itself with growing pauses, and right away when the network comes back. Dead connections are noticed in about 45 seconds.
+- **Session restore.** Tabs and split panes you had open come back when you start Termly. Both can be turned off in Settings.
+- **Jump hosts.** Connect through a bastion: pick another saved host as the jump host (chains work too). `ProxyJump` in ~/.ssh/config is imported. AI agents use the same route.

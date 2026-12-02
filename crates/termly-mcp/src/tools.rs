@@ -5,12 +5,23 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use crate::policy::{Risk, ToolKind, classify_command, classify_write};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::policy::{Risk, ToolKind, classify_command, classify_read, classify_write};
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(300);
 /// Largest file `write_file` accepts.
 pub const MAX_WRITE_BYTES: usize = 512 * 1024;
+/// Largest file `upload_file` accepts from this computer.
+pub const MAX_UPLOAD_BYTES: u64 = 25 * 1024 * 1024;
+/// Largest file `upload_file` accepts inline as base64 (decoded size).
+pub const MAX_INLINE_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+/// Lines `read_file` returns by default and at most.
+const READ_LINES: u64 = 500;
+const MAX_READ_LINES: u64 = 2000;
 
 /// Static description of a tool.
 pub struct ToolDef {
@@ -187,6 +198,27 @@ pub static TOOLS: &[ToolDef] = &[
         },
     },
     ToolDef {
+        name: "read_file",
+        kind: ToolKind::ReadOnly,
+        description: "Reads a text file with line numbers, `lines` lines from `start_line`. The \
+            first line gives the file's size and line count so you can page through it. Files that \
+            may hold secrets (private keys, .env, /etc/shadow, credentials) need the user's approval.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "path": { "type": "string", "description": "Absolute file path" },
+                    "start_line": { "type": "integer", "minimum": 1, "default": 1 },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": MAX_READ_LINES, "default": READ_LINES },
+                    "reason": { "type": "string", "description": "Why you need it; shown if the user must approve" }
+                },
+                "required": ["host", "path"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
         name: "write_file",
         kind: ToolKind::Mutating,
         description: "Writes a whole text file. The user sees a diff before approving, and the \
@@ -201,6 +233,30 @@ pub static TOOLS: &[ToolDef] = &[
                     "reason": { "type": "string", "description": REASON_DOC }
                 },
                 "required": ["host", "path", "content", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "upload_file",
+        kind: ToolKind::Mutating,
+        description: "Copies a file to the server: either a file on the user's computer \
+            (`local_path`, up to 25 MiB; always needs the user's approval) or bytes you send as \
+            `content_base64` (up to 5 MiB). Use write_file for text you write yourself. Missing \
+            parent directories are created, an existing file is backed up as \
+            <path>.termly-bak-<timestamp>, and the result reports the SHA-256 for checking.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "path": { "type": "string", "description": "Absolute destination path on the server" },
+                    "local_path": { "type": "string", "description": "File on the user's computer (absolute or ~/...)" },
+                    "content_base64": { "type": "string", "description": "File content, base64" },
+                    "mode": { "type": "string", "description": "Octal permissions, e.g. 0644 or 0755" },
+                    "reason": { "type": "string", "description": REASON_DOC }
+                },
+                "required": ["host", "path", "reason"],
                 "additionalProperties": false
             })
         },
@@ -277,6 +333,24 @@ pub struct Plan {
     pub reason: Option<String>,
     /// For `write_file`: the target and new content, shown as a diff.
     pub write: Option<(String, String)>,
+    /// For `upload_file`: what is copied where, shown to the user.
+    pub upload: Option<Upload>,
+    /// What user rules match against: the command, or the path for file tools.
+    pub subject: String,
+    /// Needs the user even where rules or the access level would allow it.
+    pub always_ask: bool,
+}
+
+/// An upload as shown in the approval prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Upload {
+    pub path: String,
+    /// The file on this computer, or `None` when the agent sent the bytes.
+    pub source: Option<String>,
+    pub bytes: u64,
+    pub sha256: String,
+    pub mode: Option<String>,
 }
 
 /// Arguments of a call, with typed accessors that produce agent-readable errors.
@@ -370,12 +444,15 @@ fn sudo(is_root: bool) -> &'static str {
 /// Builds the command for a host tool. `list_hosts` is handled by the gateway.
 pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> {
     let read = |command: String| Plan {
+        subject: command.clone(),
         command,
         stdin: None,
         timeout: DEFAULT_TIMEOUT,
         risk: Risk::Normal,
         reason: None,
         write: None,
+        upload: None,
+        always_ask: false,
     };
     let plan = match name {
         "system_overview" => read(
@@ -497,11 +574,28 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
             let secs = args.int("timeout_seconds", DEFAULT_TIMEOUT.as_secs(), MAX_TIMEOUT.as_secs())?;
             Plan {
                 risk: classify_command(&command),
+                subject: command.clone(),
                 command,
                 stdin: None,
                 timeout: Duration::from_secs(secs),
                 reason: reason(args)?,
-                write: None,
+                ..read(String::new())
+            }
+        }
+        "read_file" => {
+            let path = args.str("path")?;
+            absolute_path("path", path)?;
+            let start = args.int("start_line", 1, u64::from(u32::MAX))?.max(1);
+            let lines = args.int("lines", READ_LINES, MAX_READ_LINES)?.max(1);
+            let reason = match args.opt_str("reason")? {
+                Some(_) => reason(args)?,
+                None => None,
+            };
+            Plan {
+                risk: classify_read(path),
+                subject: path.to_owned(),
+                reason,
+                ..read(read_lines_command(path, start, start + lines - 1))
             }
         }
         "write_file" => {
@@ -523,12 +617,14 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
             Plan {
                 command: write_command(path),
                 stdin: Some(content.clone().into_bytes()),
-                timeout: DEFAULT_TIMEOUT,
                 risk: classify_write(path),
                 reason: reason(args)?,
                 write: Some((path.to_owned(), content)),
+                subject: path.to_owned(),
+                ..read(String::new())
             }
         }
+        "upload_file" => upload_plan(args)?,
         "restart_service" => {
             let service = args.str("service")?;
             unit_name("service", service)?;
@@ -538,33 +634,146 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
                 s = sudo(is_root)
             );
             Plan {
-                risk: Risk::Normal,
-                command,
-                stdin: None,
                 timeout: Duration::from_secs(90),
                 reason: reason(args)?,
-                write: None,
+                ..read(command)
             }
         }
         "docker_restart" => {
             let container = args.str("container")?;
             container_name(container)?;
             Plan {
-                command: format!(
+                timeout: Duration::from_secs(90),
+                reason: reason(args)?,
+                ..read(format!(
                     "{s}docker restart {c} 2>&1 && {s}docker ps -a --filter name={c} 2>&1",
                     s = sudo(is_root),
                     c = quote(container)
-                ),
-                stdin: None,
-                timeout: Duration::from_secs(90),
-                risk: Risk::Normal,
-                reason: reason(args)?,
-                write: None,
+                ))
             }
         }
         other => return Err(format!("unknown tool `{other}`")),
     };
     Ok(plan)
+}
+
+/// Expands `~/` with the user's home folder.
+fn expand_home(path: &str) -> Option<std::path::PathBuf> {
+    let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"));
+    match rest {
+        Some(rest) => {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+            Some(std::path::PathBuf::from(home).join(rest))
+        }
+        None => Some(std::path::PathBuf::from(path)),
+    }
+}
+
+fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
+    let path = args.str("path")?;
+    absolute_path("path", path)?;
+    if path.ends_with('/') {
+        return Err("`path` must be a file, not a directory".into());
+    }
+    let mode = match args.opt_str("mode")? {
+        Some(m)
+            if m.len() >= 3 && m.len() <= 4 && m.bytes().all(|b| (b'0'..=b'7').contains(&b)) =>
+        {
+            Some(m.to_owned())
+        }
+        Some(_) => return Err("`mode` must be octal like 0644 or 755".into()),
+        None => None,
+    };
+    let (data, source) = match (args.opt_str("local_path")?, args.opt_str("content_base64")?) {
+        (Some(_), Some(_)) => {
+            return Err("give either `local_path` or `content_base64`, not both".into());
+        }
+        (None, None) => return Err("give `local_path` or `content_base64`".into()),
+        (Some(local), None) => {
+            no_control("local_path", local)?;
+            let file = expand_home(local)
+                .filter(|p| p.is_absolute())
+                .ok_or("`local_path` must be absolute or start with ~/")?;
+            let meta = std::fs::metadata(&file)
+                .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            if !meta.is_file() {
+                return Err(format!("{} is not a file", file.display()));
+            }
+            if meta.len() > MAX_UPLOAD_BYTES {
+                return Err(format!(
+                    "{} is larger than {} MiB",
+                    file.display(),
+                    MAX_UPLOAD_BYTES / 1024 / 1024
+                ));
+            }
+            let data =
+                std::fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            (data, Some(file.display().to_string()))
+        }
+        (None, Some(b64)) => {
+            let clean: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
+            if clean.len() > MAX_INLINE_UPLOAD_BYTES / 3 * 4 + 4 {
+                return Err(format!(
+                    "`content_base64` is larger than {} MiB; use local_path",
+                    MAX_INLINE_UPLOAD_BYTES / 1024 / 1024
+                ));
+            }
+            let data = data_encoding::BASE64
+                .decode(clean.as_bytes())
+                .map_err(|e| format!("`content_base64` is not valid base64: {e}"))?;
+            (data, None)
+        }
+    };
+    let sha256 = Sha256::digest(&data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let local = source.is_some();
+    Ok(Plan {
+        command: upload_command(path, mode.as_deref()),
+        timeout: UPLOAD_TIMEOUT,
+        risk: if local {
+            Risk::Dangerous("copies a file from this computer to the server".into())
+        } else {
+            classify_write(path)
+        },
+        reason: reason(args)?,
+        write: None,
+        upload: Some(Upload {
+            path: path.to_owned(),
+            source,
+            bytes: data.len() as u64,
+            sha256,
+            mode,
+        }),
+        subject: path.to_owned(),
+        always_ask: local,
+        stdin: Some(data),
+    })
+}
+
+/// Creates missing parents, backs up an existing file, writes stdin, reports the hash.
+fn upload_command(path: &str, mode: Option<&str>) -> String {
+    let q = quote(path);
+    let chmod = mode.map_or_else(String::new, |m| format!("chmod {m} -- {q}; "));
+    format!(
+        "set -e; d=$(dirname -- {q}); [ -d \"$d\" ] || mkdir -p -- \"$d\"; \
+         if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; \
+         cat > {q}; {chmod}echo \"wrote $(wc -c < {q}) bytes\"; \
+         echo \"sha256: $( (sha256sum -- {q} 2>/dev/null || shasum -a 256 -- {q}) | cut -d' ' -f1)\""
+    )
+}
+
+/// Prints lines `from..=to` with numbers, after a size header; refuses binaries.
+fn read_lines_command(path: &str, from: u64, to: u64) -> String {
+    let q = quote(path);
+    format!(
+        "f={q}; if [ ! -e \"$f\" ]; then echo 'no such file' >&2; exit {MISSING_FILE_STATUS}; fi; \
+         if [ ! -f \"$f\" ]; then echo 'not a regular file' >&2; exit 1; fi; \
+         echo \"== $(wc -c < \"$f\") bytes, $(wc -l < \"$f\") lines; showing {from}-{to}\"; \
+         if [ -s \"$f\" ] && ! head -c 8192 -- \"$f\" | grep -qI ''; then echo 'binary file; not shown'; exit 0; fi; \
+         awk -v a={from} -v b={to} 'NR>=a {{ printf \"%6d  %s\\n\", NR, $0 }} NR>=b {{ exit }}' \"$f\""
+    )
 }
 
 /// Backs up the existing file, then replaces it with stdin.
@@ -657,6 +866,137 @@ mod tests {
                 .command
                 .starts_with("systemctl")
         );
+    }
+
+    #[test]
+    fn read_file_pages_and_flags_secrets() {
+        let a = args(
+            json!({ "host": "h", "path": "/etc/nginx/nginx.conf", "start_line": 10, "lines": 5 }),
+        );
+        let p = plan("read_file", &Args::new(&a), true).unwrap();
+        assert!(p.command.contains("-v a=10 -v b=14"), "{}", p.command);
+        assert_eq!(p.risk, Risk::Normal);
+        assert_eq!(p.subject, "/etc/nginx/nginx.conf");
+        let a = args(json!({ "host": "h", "path": "/srv/app/.env" }));
+        assert!(matches!(
+            plan("read_file", &Args::new(&a), true).unwrap().risk,
+            Risk::Dangerous(_)
+        ));
+        let a = args(json!({ "host": "h", "path": "relative.txt" }));
+        assert!(plan("read_file", &Args::new(&a), true).is_err());
+        let a = args(json!({ "host": "h", "path": "/x'; reboot; '" }));
+        let p = plan("read_file", &Args::new(&a), true).unwrap();
+        assert!(
+            p.command.starts_with(r"f='/x'\''; reboot; '\'''"),
+            "{}",
+            p.command
+        );
+    }
+
+    #[test]
+    fn upload_from_agent_and_from_this_computer() {
+        let a = args(
+            json!({ "host": "h", "path": "/opt/app/run.sh", "content_base64": "aGkK", "mode": "0755", "reason": "deploy" }),
+        );
+        let p = plan("upload_file", &Args::new(&a), true).unwrap();
+        assert_eq!(p.stdin.as_deref(), Some(b"hi\n".as_slice()));
+        assert!(!p.always_ask);
+        assert!(p.command.contains("chmod 0755 -- '/opt/app/run.sh'"));
+        let up = p.upload.unwrap();
+        assert_eq!(up.bytes, 3);
+        assert_eq!(
+            up.sha256,
+            "98ea6e4f216f2fb4b69fff9b3a44842c38686ca685f3f55dc48c5d3fb1107be4"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("bin");
+        std::fs::write(&file, [0u8, 1, 2]).unwrap();
+        let a = args(
+            json!({ "host": "h", "path": "/opt/bin", "local_path": file.to_str().unwrap(), "reason": "r" }),
+        );
+        let p = plan("upload_file", &Args::new(&a), true).unwrap();
+        assert!(p.always_ask && matches!(p.risk, Risk::Dangerous(_)));
+        assert_eq!(p.upload.unwrap().source.as_deref(), file.to_str());
+
+        for bad in [
+            json!({ "host": "h", "path": "/x", "reason": "r" }),
+            json!({ "host": "h", "path": "/x", "content_base64": "!!", "reason": "r" }),
+            json!({ "host": "h", "path": "/x", "content_base64": "aGkK", "mode": "rwx", "reason": "r" }),
+            json!({ "host": "h", "path": "/x", "local_path": "relative", "reason": "r" }),
+            json!({ "host": "h", "path": "/x", "local_path": "/nope/none", "content_base64": "aGkK", "reason": "r" }),
+        ] {
+            assert!(
+                plan("upload_file", &Args::new(&args(bad.clone())), true).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    /// Runs the generated commands in a real POSIX shell.
+    #[cfg(unix)]
+    #[test]
+    fn file_commands_work_in_sh() {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+        let sh = |cmd: &str, stdin: &[u8]| {
+            let mut child = Command::new("sh")
+                .args(["-c", cmd])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(stdin).unwrap();
+            let out = child.wait_with_output().unwrap();
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("new dir").join("it's.sh");
+        let path = target.to_str().unwrap();
+
+        let (code, out) = sh(
+            &upload_command(path, Some("0750")),
+            b"line 1\nline 2\nline 3\n",
+        );
+        assert_eq!(code, Some(0), "{out}");
+        assert!(out.contains("wrote 21 bytes"), "{out}");
+        let sha = Sha256::digest(b"line 1\nline 2\nline 3\n")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        assert!(out.contains(&format!("sha256: {sha}")), "{out}");
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o750
+        );
+
+        let (code, out) = sh(&upload_command(path, None), b"v2\n");
+        assert_eq!(code, Some(0));
+        assert!(out.contains("backup: "), "{out}");
+
+        std::fs::write(&target, "a\nb\nc\nd\n").unwrap();
+        let (code, out) = sh(&read_lines_command(path, 2, 3), b"");
+        assert_eq!(code, Some(0));
+        assert!(out.contains("8 bytes, 4 lines"), "{out}");
+        assert!(
+            out.contains("     2  b\n     3  c\n") && !out.contains("  d"),
+            "{out}"
+        );
+
+        std::fs::write(&target, [0u8, 159, 146, 150]).unwrap();
+        assert!(
+            sh(&read_lines_command(path, 1, 10), b"")
+                .1
+                .contains("binary file")
+        );
+        let missing = dir.path().join("none");
+        let (code, _) = sh(&read_lines_command(missing.to_str().unwrap(), 1, 10), b"");
+        assert_eq!(code, Some(MISSING_FILE_STATUS as i32));
     }
 
     #[test]

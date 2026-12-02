@@ -12,9 +12,12 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
+use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
+use termly_mcp::policy::MAX_RULES;
 use termly_mcp::{
-    Activity, Approval, ApprovalRequest, Backend, Gateway, HostInfo, McpConfig, Status,
+    Activity, AgentToken, Approval, ApprovalRequest, Backend, Gateway, HostInfo, McpConfig, Status,
+    UserRule,
 };
 use tokio::sync::oneshot;
 
@@ -29,7 +32,8 @@ pub const EVENT_APPROVAL: &str = "mcp://approval";
 pub const EVENT_APPROVAL_CLOSED: &str = "mcp://approval-closed";
 pub const EVENT_STATUS: &str = "mcp://status";
 
-type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<Approval>>>>;
+/// Approval id → (agent id, where the answer goes).
+type Pending = Arc<Mutex<HashMap<String, (String, oneshot::Sender<Approval>)>>>;
 
 pub struct AppBackend {
     app: AppHandle,
@@ -135,6 +139,24 @@ impl AppBackend {
 
     fn deny_all_pending(&self, why: &str) {
         let senders: Vec<_> = lock(&self.pending).drain().collect();
+        for (id, (_, tx)) in senders {
+            let _ = tx.send(Approval::Denied(why.into()));
+            let _ = self.app.emit(EVENT_APPROVAL_CLOSED, &id);
+        }
+    }
+
+    fn deny_pending_of(&self, agent_id: &str, why: &str) {
+        let senders: Vec<_> = {
+            let mut pending = lock(&self.pending);
+            let ids: Vec<String> = pending
+                .iter()
+                .filter(|(_, (agent, _))| agent == agent_id)
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| pending.remove(&id).map(|(_, tx)| (id, tx)))
+                .collect()
+        };
         for (id, tx) in senders {
             let _ = tx.send(Approval::Denied(why.into()));
             let _ = self.app.emit(EVENT_APPROVAL_CLOSED, &id);
@@ -191,7 +213,7 @@ impl Backend for AppBackend {
     async fn approve(&self, request: ApprovalRequest) -> Approval {
         let (tx, rx) = oneshot::channel();
         let id = request.id.clone();
-        lock(&self.pending).insert(id.clone(), tx);
+        lock(&self.pending).insert(id.clone(), (request.agent_id.clone(), tx));
         let _guard = PendingGuard {
             id,
             pending: self.pending.clone(),
@@ -218,7 +240,7 @@ pub struct McpState {
     gateway: Arc<Gateway<AppBackend>>,
     config: Mutex<McpConfig>,
     config_path: PathBuf,
-    token: Arc<RwLock<String>>,
+    agents: Arc<RwLock<Vec<AgentToken>>>,
     running: tokio::sync::Mutex<Option<Running>>,
     error: Mutex<Option<String>>,
     /// Something the user should know, e.g. the port changed.
@@ -235,9 +257,11 @@ impl McpState {
             pending: Arc::default(),
             audit: Mutex::new(data.join("audit.jsonl")),
         };
+        let gateway = Gateway::new(backend);
+        gateway.set_rules(config.rules.clone());
         Ok(Self {
-            gateway: Arc::new(Gateway::new(backend)),
-            token: Arc::new(RwLock::new(config.token.clone())),
+            gateway: Arc::new(gateway),
+            agents: Arc::new(RwLock::new(config.agents.clone())),
             config: Mutex::new(config),
             config_path,
             running: tokio::sync::Mutex::default(),
@@ -252,13 +276,34 @@ impl McpState {
             .map_err(|e| format!("could not save agent settings: {e}"))
     }
 
+    /// Changes the settings, saves them, and hands tokens and rules to the server.
+    fn update(&self, f: impl FnOnce(&mut McpConfig) -> Result<(), String>) -> Result<(), String> {
+        let config = {
+            let mut current = lock(&self.config);
+            let mut next = current.clone();
+            f(&mut next)?;
+            self.save(&next)?;
+            *current = next.clone();
+            next
+        };
+        *self.agents.write().unwrap_or_else(|e| e.into_inner()) = config.agents;
+        self.gateway.set_rules(config.rules);
+        Ok(())
+    }
+
+    /// Ends what an agent is doing now: running calls and waiting approvals.
+    fn stop_agent(&self, agent_id: &str, why: &str) {
+        self.gateway.kill_agent(agent_id);
+        self.gateway.backend().deny_pending_of(agent_id, why);
+    }
+
     async fn start(&self) {
         let mut running = self.running.lock().await;
         if running.is_some() {
             return;
         }
         let port = lock(&self.config).port;
-        let serve = |port| termly_mcp::http::serve(self.gateway.clone(), port, self.token.clone());
+        let serve = |port| termly_mcp::http::serve(self.gateway.clone(), port, self.agents.clone());
 
         // A copy that is just exiting (e.g. after an update) may still hold
         // the port for a moment.
@@ -350,7 +395,8 @@ impl McpState {
             enabled: config.enabled,
             running: running.is_some(),
             url: format!("http://127.0.0.1:{}/mcp", running.unwrap_or(config.port)),
-            token: config.token,
+            agents: config.agents,
+            rules: config.rules,
             error: lock(&self.error).clone(),
             notice: lock(&self.notice).clone(),
             exe_path: std::env::current_exe()
@@ -366,7 +412,8 @@ pub struct McpStatus {
     enabled: bool,
     running: bool,
     url: String,
-    token: String,
+    agents: Vec<AgentToken>,
+    rules: Vec<UserRule>,
     error: Option<String>,
     notice: Option<String>,
     /// For the Claude Desktop stdio bridge: `<exe> mcp`.
@@ -384,12 +431,10 @@ pub async fn mcp_set_enabled(
     state: State<'_, McpState>,
     enabled: bool,
 ) -> Result<McpStatus, String> {
-    let config = {
-        let mut c = lock(&state.config);
+    state.update(|c| {
         c.enabled = enabled;
-        c.clone()
-    };
-    state.save(&config)?;
+        Ok(())
+    })?;
     if enabled {
         state.start().await;
     } else {
@@ -405,22 +450,119 @@ pub async fn mcp_kill(app: AppHandle, state: State<'_, McpState>) -> Result<McpS
     mcp_set_enabled(app, state, false).await
 }
 
-/// Issues a new token; agents set up with the old one stop working.
+fn find_agent<'a>(c: &'a mut McpConfig, id: &str) -> Result<&'a mut AgentToken, String> {
+    c.agents
+        .iter_mut()
+        .find(|a| a.id == id)
+        .ok_or_else(|| "this agent no longer exists".to_owned())
+}
+
+async fn changed(app: &AppHandle, state: &McpState) -> McpStatus {
+    let _ = app.emit(EVENT_STATUS, ());
+    state.status().await
+}
+
+/// Adds an agent with its own token.
 #[tauri::command]
-pub async fn mcp_rotate_token(
+pub async fn mcp_agent_add(
     app: AppHandle,
     state: State<'_, McpState>,
+    name: String,
 ) -> Result<McpStatus, String> {
-    let token = McpConfig::new_token();
-    let config = {
-        let mut c = lock(&state.config);
-        c.token.clone_from(&token);
-        c.clone()
+    let name = AgentToken::clean_name(&name).ok_or("give the agent a name")?;
+    state.update(|c| {
+        if c.agents.len() >= MAX_AGENTS {
+            return Err(format!("at most {MAX_AGENTS} agents"));
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_owned();
+        c.agents.push(AgentToken::new(id, &name));
+        Ok(())
+    })?;
+    Ok(changed(&app, &state).await)
+}
+
+/// Renames an agent or turns it on or off. Turning it off ends what it is doing.
+#[tauri::command]
+pub async fn mcp_agent_update(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    id: String,
+    name: Option<String>,
+    enabled: Option<bool>,
+) -> Result<McpStatus, String> {
+    let name = match name {
+        Some(n) => Some(AgentToken::clean_name(&n).ok_or("give the agent a name")?),
+        None => None,
     };
-    state.save(&config)?;
-    *state.token.write().unwrap_or_else(|e| e.into_inner()) = token;
-    let _ = app.emit(EVENT_STATUS, ());
-    Ok(state.status().await)
+    state.update(|c| {
+        let agent = find_agent(c, &id)?;
+        if let Some(n) = name {
+            agent.name = n;
+        }
+        if let Some(e) = enabled {
+            agent.enabled = e;
+        }
+        Ok(())
+    })?;
+    if enabled == Some(false) {
+        state.stop_agent(&id, "this agent was turned off");
+    }
+    Ok(changed(&app, &state).await)
+}
+
+/// Issues a new token for one agent; its old setup stops working.
+#[tauri::command]
+pub async fn mcp_agent_rotate(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    id: String,
+) -> Result<McpStatus, String> {
+    state.update(|c| {
+        find_agent(c, &id)?.token = McpConfig::new_token();
+        Ok(())
+    })?;
+    state.stop_agent(&id, "this agent's token was replaced");
+    Ok(changed(&app, &state).await)
+}
+
+#[tauri::command]
+pub async fn mcp_agent_remove(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    id: String,
+) -> Result<McpStatus, String> {
+    state.update(|c| {
+        find_agent(c, &id)?;
+        c.agents.retain(|a| a.id != id);
+        Ok(())
+    })?;
+    state.stop_agent(&id, "this agent was removed");
+    Ok(changed(&app, &state).await)
+}
+
+/// Replaces the user's rules after checking each one.
+#[tauri::command]
+pub async fn mcp_rules_set(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    rules: Vec<UserRule>,
+) -> Result<McpStatus, String> {
+    if rules.len() > MAX_RULES {
+        return Err(format!("at most {MAX_RULES} rules"));
+    }
+    let mut rules = rules;
+    for rule in &mut rules {
+        rule.pattern = rule.pattern.trim().to_owned();
+        rule.validate()?;
+        if rule.id.trim().is_empty() {
+            rule.id = uuid::Uuid::new_v4().simple().to_string();
+        }
+    }
+    state.update(|c| {
+        c.rules = rules;
+        Ok(())
+    })?;
+    Ok(changed(&app, &state).await)
 }
 
 #[tauri::command]
@@ -430,7 +572,7 @@ pub fn mcp_approval_respond(
     approved: bool,
     command: Option<String>,
 ) -> Result<(), String> {
-    let tx = lock(&state.gateway.backend().pending)
+    let (_, tx) = lock(&state.gateway.backend().pending)
         .remove(&id)
         .ok_or("this request is no longer waiting")?;
     let answer = if approved {
@@ -456,13 +598,19 @@ pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
         .collect()
 }
 
-/// `Termly mcp`: stdio bridge for clients such as Claude Desktop.
+/// `Termly mcp [--agent <id>]`: stdio bridge for clients such as Claude Desktop.
 pub fn run_bridge() -> i32 {
     let Some(path) = termly_mcp::bridge::default_config_path("dev.termly.desktop") else {
         eprintln!("termly mcp: could not find the app data folder");
         return 1;
     };
-    match termly_mcp::bridge::run_stdio(&path) {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let agent = args
+        .iter()
+        .position(|a| a == "--agent")
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str);
+    match termly_mcp::bridge::run_stdio(&path, agent) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("termly mcp: {e}");

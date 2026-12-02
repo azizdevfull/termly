@@ -1,11 +1,13 @@
 //! Decides whether an agent's action runs, needs the user, or is refused.
 //!
-//! The host's permission level sets the baseline; command rules can only
-//! make it stricter. Nothing an agent sends can loosen it.
+//! The host's permission level sets the baseline. Built-in rules can only
+//! make it stricter; the user's own rules can tighten or loosen it within
+//! fixed limits. Nothing an agent sends can loosen it.
 
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use termly_core::PermissionLevel;
 
 /// Whether a tool only reads state or can change it.
@@ -37,7 +39,10 @@ pub fn decide(kind: ToolKind, level: PermissionLevel, risk: &Risk) -> Decision {
         return Decision::Deny(format!("blocked by Termly policy: {why}"));
     }
     match (kind, level) {
-        (ToolKind::ReadOnly, _) => Decision::Allow,
+        (ToolKind::ReadOnly, _) => match risk {
+            Risk::Normal => Decision::Allow,
+            _ => Decision::Ask,
+        },
         (ToolKind::Mutating, PermissionLevel::ReadOnly) => Decision::Deny(
             "this host is read-only for agents; ask the user to change its access level in Termly"
                 .into(),
@@ -143,6 +148,7 @@ static DANGEROUS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         (start(r"(?:truncate)\b"), "truncates files"),
         (r"(?:^|[;&|]\s*)>\s*\S".into(), "truncates a file"),
         (r"\bfind\b[^;&|]*\s-(?:delete|exec\s+rm)\b".into(), "deletes files"),
+        (SECRET_FILES.into(), "may read keys, passwords or other secrets"),
     ];
     owned
         .into_iter()
@@ -152,6 +158,200 @@ static DANGEROUS: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+/// Files that usually hold keys or passwords.
+const SECRET_FILES: &str = r"(?:/etc/g?shadow\b|\.ssh/id_|\.(?:pem|key|p12|pfx|jks|keystore)\b|(?:^|[\s/'\x22])\.env(?:\.\w+)?(?:$|[\s'\x22;&|])|\.(?:git-credentials|netrc|pgpass|my\.cnf|htpasswd)\b|\.aws/credentials|\.docker/config\.json|\.kube/config)";
+
+static SECRET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(SECRET_FILES).expect("valid policy regex"));
+
+/// Classifies reading `path`: secrets need the user's approval.
+pub fn classify_read(path: &str) -> Risk {
+    let public = path.ends_with(".pub")
+        || path.ends_with("/known_hosts")
+        || path.ends_with("/authorized_keys");
+    if !public && (SECRET.is_match(path) || path.contains("/.ssh/")) {
+        return Risk::Dangerous(
+            "reads a file that may hold keys, passwords or other secrets".into(),
+        );
+    }
+    Risk::Normal
+}
+
+/// What a user rule does with a matching action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleAction {
+    Allow,
+    Ask,
+    Deny,
+}
+
+/// Which hosts a user rule covers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum RuleScope {
+    All,
+    Host { id: String },
+    Tag { tag: String },
+}
+
+impl RuleScope {
+    fn specificity(&self) -> u8 {
+        match self {
+            Self::All => 0,
+            Self::Tag { .. } => 1,
+            Self::Host { .. } => 2,
+        }
+    }
+
+    fn covers(&self, host_id: &str, tags: &[String]) -> bool {
+        match self {
+            Self::All => true,
+            Self::Host { id } => id == host_id,
+            Self::Tag { tag } => tags.iter().any(|t| t.eq_ignore_ascii_case(tag)),
+        }
+    }
+}
+
+/// A rule the user wrote, e.g. "on tag prod, always ask for `docker compose *`".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserRule {
+    pub id: String,
+    pub scope: RuleScope,
+    /// Command or path; `*` matches any text.
+    pub pattern: String,
+    pub action: RuleAction,
+}
+
+pub const MAX_RULES: usize = 200;
+const MAX_PATTERN: usize = 300;
+/// Characters that chain or redirect commands. Allow rules never match them.
+const SHELL_META: &[char] = &[';', '&', '|', '`', '$', '(', ')', '<', '>', '\n', '\r'];
+
+impl UserRule {
+    /// Rejects rules that are empty or would allow far more than intended.
+    pub fn validate(&self) -> Result<(), String> {
+        let p = self.pattern.trim();
+        if p.is_empty() {
+            return Err("a rule needs a command or path pattern".into());
+        }
+        if p.chars().count() > MAX_PATTERN {
+            return Err(format!("a pattern can be at most {MAX_PATTERN} characters"));
+        }
+        if self.action == RuleAction::Allow {
+            if p.contains(SHELL_META) {
+                return Err(format!(
+                    "allow rules cannot contain ; & | ` $ ( ) < or > (pattern `{p}`)"
+                ));
+            }
+            if p.chars()
+                .filter(|c| *c != '*' && !c.is_whitespace())
+                .count()
+                < 3
+            {
+                return Err(format!("allow pattern `{p}` is too broad"));
+            }
+        }
+        match &self.scope {
+            RuleScope::Host { id } if id.trim().is_empty() => Err("pick a host".into()),
+            RuleScope::Tag { tag } if tag.trim().is_empty() => Err("pick a tag".into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn matches(&self, subject: &str) -> bool {
+        let pattern = squash(&self.pattern);
+        let subject = squash(subject);
+        if self.action == RuleAction::Allow {
+            // The whole action must match, and `*` cannot swallow `; rm …`.
+            return glob(pattern.as_bytes(), subject.as_bytes(), false);
+        }
+        glob(pattern.as_bytes(), subject.as_bytes(), true)
+            || subject
+                .split([';', '&', '|', '\n'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .any(|part| glob(pattern.as_bytes(), part.as_bytes(), true))
+    }
+}
+
+/// Trims and collapses whitespace so `ls  -la` and `ls -la` match the same rule.
+fn squash(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `*` matches any run of bytes; with `free == false` it skips shell metacharacters.
+fn glob(pattern: &[u8], text: &[u8], free: bool) -> bool {
+    let (mut p, mut t) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        if p < pattern.len() && pattern[p] == b'*' {
+            star = Some((p, t));
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == text[t] {
+            p += 1;
+            t += 1;
+        } else if let Some((sp, st)) = star
+            && (free || !SHELL_META.contains(&char::from(text[st])))
+        {
+            p = sp + 1;
+            t = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|c| *c == b'*')
+}
+
+/// The user rule that decides an action on a host: the most specific scope
+/// wins (host, then tag, then everywhere), and the strictest action breaks ties.
+pub fn matching_rule<'a>(
+    rules: &'a [UserRule],
+    host_id: &str,
+    tags: &[String],
+    subject: &str,
+) -> Option<&'a UserRule> {
+    let strict = |a: RuleAction| match a {
+        RuleAction::Allow => 0,
+        RuleAction::Ask => 1,
+        RuleAction::Deny => 2,
+    };
+    rules
+        .iter()
+        .filter(|r| r.scope.covers(host_id, tags) && r.matches(subject))
+        .max_by_key(|r| (r.scope.specificity(), strict(r.action)))
+}
+
+/// `decide`, adjusted by the user's matching rule. Blocked actions stay
+/// blocked, and an allow rule never opens up a read-only host.
+pub fn decide_with_rule(
+    kind: ToolKind,
+    level: PermissionLevel,
+    risk: &Risk,
+    rule: Option<&UserRule>,
+) -> Decision {
+    let base = decide(kind, level, risk);
+    let Some(rule) = rule else {
+        return base;
+    };
+    if matches!(risk, Risk::Blocked(_)) {
+        return base;
+    }
+    let read_only_change = kind == ToolKind::Mutating && level == PermissionLevel::ReadOnly;
+    match rule.action {
+        RuleAction::Deny => Decision::Deny(format!(
+            "denied by the user's rule `{}`; do not try to work around it",
+            rule.pattern.trim()
+        )),
+        RuleAction::Ask if read_only_change => base,
+        RuleAction::Ask => Decision::Ask,
+        RuleAction::Allow if read_only_change => base,
+        RuleAction::Allow => Decision::Allow,
+    }
+}
 
 /// Classifies a shell command.
 pub fn classify_command(command: &str) -> Risk {
@@ -308,5 +508,162 @@ mod tests {
             Risk::Dangerous(_)
         ));
         assert_eq!(classify_write("/var/www/app/.env.example"), Risk::Normal);
+    }
+
+    #[test]
+    fn secret_reads_need_approval() {
+        for p in [
+            "/root/.ssh/id_ed25519",
+            "/home/a/.ssh/config",
+            "/etc/shadow",
+            "/srv/app/.env",
+            "/srv/app/.env.production",
+            "/etc/ssl/private/site.key",
+            "/etc/letsencrypt/live/x/privkey.pem",
+            "/root/.aws/credentials",
+        ] {
+            assert!(matches!(classify_read(p), Risk::Dangerous(_)), "{p}");
+        }
+        for p in [
+            "/etc/nginx/nginx.conf",
+            "/root/.ssh/id_ed25519.pub",
+            "/root/.ssh/authorized_keys",
+            "/var/log/syslog",
+            "/srv/app/environment.ts",
+        ] {
+            assert_eq!(classify_read(p), Risk::Normal, "{p}");
+        }
+        assert!(dangerous("cat /srv/app/.env"));
+        assert!(dangerous("cat ~/.ssh/id_rsa"));
+        assert!(!dangerous("cat /etc/environment.d/x"));
+        let ask = decide(
+            ToolKind::ReadOnly,
+            PermissionLevel::ReadOnly,
+            &classify_read("/etc/shadow"),
+        );
+        assert_eq!(ask, Decision::Ask);
+    }
+
+    fn rule(scope: RuleScope, pattern: &str, action: RuleAction) -> UserRule {
+        UserRule {
+            id: pattern.into(),
+            scope,
+            pattern: pattern.into(),
+            action,
+        }
+    }
+
+    #[test]
+    fn rule_patterns() {
+        let allow = rule(RuleScope::All, "docker compose * ps", RuleAction::Allow);
+        assert!(allow.matches("docker  compose -f a.yml ps"));
+        assert!(!allow.matches("docker compose ps; rm -rf /x ps"));
+        assert!(!allow.matches("docker compose $(reboot) ps"));
+        let deny = rule(RuleScope::All, "rm *", RuleAction::Deny);
+        assert!(deny.matches("rm -rf /srv"));
+        assert!(deny.matches("cd /srv && rm -rf x"));
+        assert!(!deny.matches("ls -la"));
+        let path = rule(RuleScope::All, "/etc/nginx/*", RuleAction::Allow);
+        assert!(path.matches("/etc/nginx/sites-enabled/app"));
+        assert!(!path.matches("/etc/ssh/sshd_config"));
+    }
+
+    #[test]
+    fn rule_validation() {
+        assert!(
+            rule(RuleScope::All, "*", RuleAction::Allow)
+                .validate()
+                .is_err()
+        );
+        assert!(
+            rule(RuleScope::All, "ls; *", RuleAction::Allow)
+                .validate()
+                .is_err()
+        );
+        assert!(
+            rule(RuleScope::All, "  ", RuleAction::Deny)
+                .validate()
+                .is_err()
+        );
+        assert!(
+            rule(RuleScope::All, "*", RuleAction::Ask)
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            rule(RuleScope::All, "systemctl restart app", RuleAction::Allow)
+                .validate()
+                .is_ok()
+        );
+        let host = RuleScope::Host { id: String::new() };
+        assert!(rule(host, "ls", RuleAction::Deny).validate().is_err());
+    }
+
+    #[test]
+    fn most_specific_rule_wins_then_strictest() {
+        let tags = vec!["prod".to_owned()];
+        let rules = vec![
+            rule(RuleScope::All, "systemctl restart *", RuleAction::Deny),
+            rule(
+                RuleScope::Tag { tag: "PROD".into() },
+                "systemctl restart *",
+                RuleAction::Ask,
+            ),
+            rule(
+                RuleScope::Host { id: "h1".into() },
+                "systemctl restart app",
+                RuleAction::Allow,
+            ),
+        ];
+        let pick = |host: &str, tags: &[String], s: &str| {
+            matching_rule(&rules, host, tags, s).map(|r| r.action)
+        };
+        assert_eq!(
+            pick("h1", &tags, "systemctl restart app"),
+            Some(RuleAction::Allow)
+        );
+        assert_eq!(
+            pick("h1", &tags, "systemctl restart db"),
+            Some(RuleAction::Ask)
+        );
+        assert_eq!(
+            pick("h2", &[], "systemctl restart app"),
+            Some(RuleAction::Deny)
+        );
+        assert_eq!(pick("h2", &[], "uptime"), None);
+    }
+
+    #[test]
+    fn rules_adjust_decisions_within_limits() {
+        use PermissionLevel::*;
+        let danger = Risk::Dangerous("x".into());
+        let allow = rule(RuleScope::All, "systemctl stop app", RuleAction::Allow);
+        let ask = rule(RuleScope::All, "ls *", RuleAction::Ask);
+        let deny = rule(RuleScope::All, "ls *", RuleAction::Deny);
+        let m = ToolKind::Mutating;
+        assert_eq!(
+            decide_with_rule(m, Ask, &danger, Some(&allow)),
+            Decision::Allow
+        );
+        assert!(matches!(
+            decide_with_rule(m, ReadOnly, &Risk::Normal, Some(&allow)),
+            Decision::Deny(_)
+        ));
+        assert!(matches!(
+            decide_with_rule(m, Auto, &Risk::Blocked("x".into()), Some(&allow)),
+            Decision::Deny(_)
+        ));
+        assert_eq!(
+            decide_with_rule(m, Auto, &Risk::Normal, Some(&ask)),
+            Decision::Ask
+        );
+        assert_eq!(
+            decide_with_rule(ToolKind::ReadOnly, ReadOnly, &Risk::Normal, Some(&ask)),
+            Decision::Ask
+        );
+        assert!(matches!(
+            decide_with_rule(m, Auto, &Risk::Normal, Some(&deny)),
+            Decision::Deny(_)
+        ));
     }
 }

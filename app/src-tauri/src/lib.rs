@@ -60,7 +60,11 @@ pub fn run() {
             mcp::mcp_status,
             mcp::mcp_set_enabled,
             mcp::mcp_kill,
-            mcp::mcp_rotate_token,
+            mcp::mcp_agent_add,
+            mcp::mcp_agent_update,
+            mcp::mcp_agent_rotate,
+            mcp::mcp_agent_remove,
+            mcp::mcp_rules_set,
             mcp::mcp_approval_respond,
             mcp::mcp_activity,
         ])

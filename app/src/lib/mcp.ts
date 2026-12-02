@@ -2,11 +2,31 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 
+export interface AgentToken {
+  id: string;
+  name: string;
+  token: string;
+  enabled: boolean;
+  created: number;
+}
+
+export type RuleAction = "allow" | "ask" | "deny";
+export type RuleScope =
+  { kind: "all" } | { kind: "host"; id: string } | { kind: "tag"; tag: string };
+
+export interface UserRule {
+  id: string;
+  scope: RuleScope;
+  pattern: string;
+  action: RuleAction;
+}
+
 export interface McpStatus {
   enabled: boolean;
   running: boolean;
   url: string;
-  token: string;
+  agents: AgentToken[];
+  rules: UserRule[];
   error: string | null;
   notice: string | null;
   exePath: string;
@@ -19,6 +39,7 @@ export interface Activity {
   id: string;
   ts: number;
   agent: string;
+  agentId?: string;
   host: string | null;
   tool: string;
   detail: string;
@@ -35,6 +56,7 @@ export interface Activity {
 export interface ApprovalRequest {
   id: string;
   agent: string;
+  agentId: string;
   hostId: string;
   hostAlias: string;
   tool: string;
@@ -48,6 +70,15 @@ export interface ApprovalRequest {
     new: string;
     oldTruncated: boolean;
   } | null;
+  upload: {
+    path: string;
+    /** File on this computer; null when the agent sent the bytes. */
+    source: string | null;
+    bytes: number;
+    sha256: string;
+    mode: string | null;
+  } | null;
+  readPath: string | null;
 }
 
 const HISTORY = 500;
@@ -62,7 +93,14 @@ interface McpState {
   refresh: () => Promise<void>;
   setEnabled: (on: boolean) => Promise<void>;
   kill: () => Promise<void>;
-  rotateToken: () => Promise<void>;
+  addAgent: (name: string) => Promise<AgentToken | undefined>;
+  updateAgent: (
+    id: string,
+    patch: { name?: string; enabled?: boolean },
+  ) => Promise<void>;
+  rotateAgent: (id: string) => Promise<void>;
+  removeAgent: (id: string) => Promise<void>;
+  setRules: (rules: UserRule[]) => Promise<void>;
   respond: (id: string, approved: boolean, command?: string) => Promise<void>;
   togglePanel: (open?: boolean) => void;
   openConnect: (open: boolean) => void;
@@ -138,8 +176,29 @@ export const useMcp = create<McpState>((set, get) => ({
     set({ status: await invoke<McpStatus>("mcp_kill") });
   },
 
-  rotateToken: async () => {
-    set({ status: await invoke<McpStatus>("mcp_rotate_token") });
+  addAgent: async (name) => {
+    const before = new Set(get().status?.agents.map((a) => a.id));
+    const status = await invoke<McpStatus>("mcp_agent_add", { name });
+    set({ status });
+    return status.agents.find((a) => !before.has(a.id));
+  },
+
+  updateAgent: async (id, patch) => {
+    set({
+      status: await invoke<McpStatus>("mcp_agent_update", { id, ...patch }),
+    });
+  },
+
+  rotateAgent: async (id) => {
+    set({ status: await invoke<McpStatus>("mcp_agent_rotate", { id }) });
+  },
+
+  removeAgent: async (id) => {
+    set({ status: await invoke<McpStatus>("mcp_agent_remove", { id }) });
+  },
+
+  setRules: async (rules) => {
+    set({ status: await invoke<McpStatus>("mcp_rules_set", { rules }) });
   },
 
   respond: async (id, approved, command) => {
@@ -161,8 +220,10 @@ export const TOOL_LABELS: Record<string, string> = {
   http_check: "HTTP check",
   docker_ps: "Docker containers",
   docker_logs: "Docker logs",
+  read_file: "Read file",
   run_command: "Run command",
   write_file: "Write file",
+  upload_file: "Upload file",
   restart_service: "Restart service",
   docker_restart: "Restart container",
 };

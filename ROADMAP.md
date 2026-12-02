@@ -69,7 +69,7 @@ This is the first public release.
   - `read_logs` — journalctl / log file tail with line limit and filter
   - `service_status` — systemd unit status
   - `docker_ps`, `docker_logs`
-  - [ ] `read_file` — with size limit
+  - [x] `read_file` — paged, with line numbers; secret files (keys, `.env`, `/etc/shadow`) need approval
 
 ### Safety layer
 - [x] Per-host permission level: `read-only` / `ask` / `auto` (default: `ask`)
@@ -78,7 +78,7 @@ This is the first public release.
 - [x] Kill switch: revoke all agent sessions instantly
 - [x] Audit log (append-only JSON Lines in the app data folder), searchable in UI
 - [x] Timeouts, output size limits, rate limits per agent
-- [ ] Separate tokens per agent
+- [x] Separate tokens per agent: name, on/off, new token or remove each one on its own
 
 ### Wow demo
 - [ ] Demo scenario: *"Why is my site slow?"* → agent checks 5 servers → finds cause → proposes fix → user clicks Approve
@@ -92,10 +92,10 @@ Goal: agents can change things, with guardrails.
 - [x] Policy engine:
   - Dangerous patterns always require approval, even on `auto` hosts (`rm`, `shutdown`, `reboot`, `kill`, `iptables`, `chmod -R`, `DROP`, `git push --force`, `curl | sh`, ...)
   - Catastrophic commands are refused outright (`rm -rf /`, `mkfs`, `dd of=/dev/sda`, fork bombs)
-  - [ ] User-editable rules per host and per tag
+  - [x] User-editable rules per host and per tag (allow / always ask / deny, `*` patterns)
 - [x] Approval UI: edit command before approving
 - [x] `write_file` with diff preview and automatic backup before write
-- [ ] `upload_file`
+- [x] `upload_file` — from the agent or from this computer (always asks), SHA-256 checked
 - [x] `restart_service`, `docker_restart`, `docker_logs`
 - [x] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
 

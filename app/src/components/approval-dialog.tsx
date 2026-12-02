@@ -1,6 +1,14 @@
 import { useMemo, useState } from "react";
 import { diffLines } from "diff";
-import { Check, ShieldAlert, TriangleAlert, X } from "lucide-react";
+import {
+  Check,
+  FileText,
+  Laptop,
+  ShieldAlert,
+  TriangleAlert,
+  Upload,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,7 +115,22 @@ function ApprovalBody({
           </p>
         </div>
 
-        {r.write ? (
+        {r.upload ? (
+          <UploadView upload={r.upload} />
+        ) : r.readPath ? (
+          <div>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">
+              File to read
+            </p>
+            <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[12.5px] break-all">
+              <FileText className="size-4 shrink-0 text-muted-foreground" />
+              {r.readPath}
+            </p>
+            <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+              Its content goes to the agent and the AI provider behind it.
+            </p>
+          </div>
+        ) : r.write ? (
           <div>
             <p className="mb-1 text-xs font-medium text-muted-foreground">
               {r.write.old === null && !r.write.oldTruncated
@@ -174,6 +197,55 @@ function ApprovalBody({
           <Check /> {edited ? "Run my version" : "Approve"}
         </Button>
       </DialogFooter>
+    </div>
+  );
+}
+
+function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MiB`;
+}
+
+function UploadView({
+  upload: u,
+}: {
+  upload: NonNullable<ApprovalRequest["upload"]>;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-[12.5px]">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          {u.source ? (
+            <Laptop className="size-3.5" />
+          ) : (
+            <Upload className="size-3.5" />
+          )}
+          From
+        </span>
+        <span className="font-mono break-all">
+          {u.source ?? "Content sent by the agent"}
+        </span>
+        <span className="text-muted-foreground">To</span>
+        <span className="font-mono break-all">{u.path}</span>
+        <span className="text-muted-foreground">Size</span>
+        <span>
+          {formatBytes(u.bytes)}
+          {u.mode && (
+            <span className="ml-2 text-muted-foreground">mode {u.mode}</span>
+          )}
+        </span>
+        <span className="text-muted-foreground">SHA-256</span>
+        <span className="font-mono text-[11px] break-all text-muted-foreground">
+          {u.sha256}
+        </span>
+      </div>
+      <p className="text-[11.5px] text-muted-foreground">
+        {u.source
+          ? "This copies a file from your computer to the server. Check that it holds nothing you want to keep private. "
+          : ""}
+        An existing file is kept as a .termly-bak copy next to it.
+      </p>
     </div>
   );
 }

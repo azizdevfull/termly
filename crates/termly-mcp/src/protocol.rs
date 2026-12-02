@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::SERVER_NAME;
-use crate::gateway::{Backend, Gateway};
+use crate::gateway::{Backend, Caller, Gateway};
 use crate::tools;
 
 /// Newest first; an unknown client version gets the newest.
@@ -40,7 +40,7 @@ pub struct Reply {
     pub client: Option<String>,
 }
 
-pub async fn handle<B: Backend>(gateway: &Gateway<B>, agent: &str, msg: Value) -> Reply {
+pub async fn handle<B: Backend>(gateway: &Gateway<B>, caller: &Caller, msg: Value) -> Reply {
     let none = Reply {
         body: None,
         client: None,
@@ -115,7 +115,7 @@ pub async fn handle<B: Backend>(gateway: &Gateway<B>, agent: &str, msg: Value) -
                     };
                 }
             };
-            let result = gateway.call(agent, name, &args).await;
+            let result = gateway.call(caller.clone(), name, &args).await;
             ok(
                 id,
                 json!({
@@ -148,7 +148,7 @@ mod tests {
     async fn initialize_negotiates_version_and_names_client() {
         let r = handle(
             &gw(),
-            "?",
+            &"?".into(),
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
                     "params": { "protocolVersion": "2025-03-26", "clientInfo": { "name": "claude-code" } } }),
         )
@@ -163,7 +163,7 @@ mod tests {
     async fn notifications_get_no_reply() {
         let r = handle(
             &gw(),
-            "?",
+            &"?".into(),
             json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
         )
         .await;
@@ -174,7 +174,7 @@ mod tests {
     async fn tools_call_round_trip() {
         let r = handle(
             &gw(),
-            "a",
+            &"a".into(),
             json!({ "jsonrpc": "2.0", "id": "x", "method": "tools/call",
                     "params": { "name": "list_hosts", "arguments": {} } }),
         )
@@ -194,7 +194,7 @@ mod tests {
     async fn unknown_method_is_an_error() {
         let r = handle(
             &gw(),
-            "a",
+            &"a".into(),
             json!({ "jsonrpc": "2.0", "id": 2, "method": "nope" }),
         )
         .await;

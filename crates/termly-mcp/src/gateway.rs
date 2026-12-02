@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -11,14 +11,31 @@ use termly_core::PermissionLevel;
 use termly_core::ssh::ExecOutput;
 use tokio::sync::watch;
 
-use crate::policy::{Decision, Risk, decide};
-use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan};
+use crate::policy::{Decision, Risk, UserRule, decide_with_rule, matching_rule};
+use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan, Upload};
 
 /// Output kept per stream of a command.
 pub const MAX_OUTPUT: usize = 64 * 1024;
 /// Calls one agent may make per minute.
 pub const RATE_LIMIT: usize = 60;
 const OUTPUT_PREVIEW: usize = 4 * 1024;
+
+/// The agent making a call, identified by its token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caller {
+    pub id: String,
+    /// The name the user gave this agent in Termly.
+    pub name: String,
+}
+
+impl From<&str> for Caller {
+    fn from(name: &str) -> Self {
+        Self {
+            id: name.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+}
 
 /// What the gateway knows about a host. Address and credentials stay in the app.
 #[derive(Debug, Clone)]
@@ -48,6 +65,7 @@ pub struct WriteDiff {
 pub struct ApprovalRequest {
     pub id: String,
     pub agent: String,
+    pub agent_id: String,
     pub host_id: String,
     pub host_alias: String,
     pub tool: String,
@@ -58,6 +76,9 @@ pub struct ApprovalRequest {
     /// Why the policy flagged this action, when it did.
     pub risk: Option<String>,
     pub write: Option<WriteDiff>,
+    pub upload: Option<Upload>,
+    /// For `read_file`: the file the agent wants to read.
+    pub read_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +108,7 @@ pub struct Activity {
     /// Unix time in milliseconds.
     pub ts: u64,
     pub agent: String,
+    pub agent_id: String,
     pub host: Option<String>,
     pub tool: String,
     /// Command, path or other detail.
@@ -136,7 +158,10 @@ impl ToolResult {
 pub struct Gateway<B> {
     backend: B,
     kill: watch::Sender<u64>,
+    /// Per-agent kill switches, by agent id.
+    agent_kill: Mutex<HashMap<String, watch::Sender<u64>>>,
     calls: Mutex<HashMap<String, VecDeque<Instant>>>,
+    rules: RwLock<Vec<UserRule>>,
 }
 
 pub fn now_ms() -> u64 {
@@ -186,7 +211,29 @@ impl<B: Backend> Gateway<B> {
         Self {
             backend,
             kill: watch::Sender::new(0),
+            agent_kill: Mutex::default(),
             calls: Mutex::default(),
+            rules: RwLock::default(),
+        }
+    }
+
+    /// Replaces the user's rules; calls already decided are not affected.
+    pub fn set_rules(&self, rules: Vec<UserRule>) {
+        *self.rules.write().unwrap_or_else(|e| e.into_inner()) = rules;
+    }
+
+    fn agent_switch(&self, agent_id: &str) -> watch::Receiver<u64> {
+        let mut map = self.agent_kill.lock().unwrap_or_else(|e| e.into_inner());
+        map.entry(agent_id.to_owned())
+            .or_insert_with(|| watch::Sender::new(0))
+            .subscribe()
+    }
+
+    /// Cancels the running and pending calls of one agent.
+    pub fn kill_agent(&self, agent_id: &str) {
+        let map = self.agent_kill.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tx) = map.get(agent_id) {
+            tx.send_modify(|n| *n += 1);
         }
     }
 
@@ -244,12 +291,18 @@ impl<B: Backend> Gateway<B> {
         }
     }
 
-    /// Runs a tool call from `agent`.
-    pub async fn call(&self, agent: &str, name: &str, args: &Map<String, Value>) -> ToolResult {
+    /// Runs a tool call from `caller`.
+    pub async fn call(
+        &self,
+        caller: impl Into<Caller>,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> ToolResult {
+        let caller = caller.into();
         let Some(def) = tools::find(name) else {
             return ToolResult::error(format!("unknown tool `{name}`"));
         };
-        if self.over_limit(agent) {
+        if self.over_limit(&caller.id) {
             return ToolResult::error(format!(
                 "rate limit: at most {RATE_LIMIT} calls per minute; wait and retry"
             ));
@@ -276,7 +329,8 @@ impl<B: Backend> Gateway<B> {
         let mut entry = Activity {
             id: uuid::Uuid::new_v4().to_string(),
             ts: now_ms(),
-            agent: agent.to_owned(),
+            agent: caller.name.clone(),
+            agent_id: caller.id.clone(),
             host: Some(host.alias.clone()),
             tool: name.to_owned(),
             detail: String::new(),
@@ -293,14 +347,36 @@ impl<B: Backend> Gateway<B> {
             Ok(p) => p,
             Err(e) => return ToolResult::error(e),
         };
-        entry.detail = match &plan.write {
-            Some((path, content)) => format!("{path} ({} bytes)", content.len()),
-            None => plan.command.clone(),
+        entry.detail = match (&plan.write, &plan.upload) {
+            (Some((path, content)), _) => format!("{path} ({} bytes)", content.len()),
+            (_, Some(up)) => format!(
+                "{} ({} bytes from {})",
+                up.path,
+                up.bytes,
+                up.source.as_deref().unwrap_or("the agent")
+            ),
+            _ if name == "read_file" => plan.subject.clone(),
+            _ => plan.command.clone(),
         };
         entry.reason.clone_from(&plan.reason);
 
         let mut killed = self.kill.subscribe();
-        let decision = decide(def.kind, host.permission, &plan.risk);
+        let mut agent_killed = self.agent_switch(&caller.id);
+        let stop = async move {
+            tokio::select! {
+                _ = killed.changed() => {}
+                _ = agent_killed.changed() => {}
+            }
+        };
+        tokio::pin!(stop);
+        let decision = {
+            let rules = self.rules.read().unwrap_or_else(|e| e.into_inner());
+            let rule = matching_rule(&rules, &host.id, &host.tags, &plan.subject);
+            match decide_with_rule(def.kind, host.permission, &plan.risk, rule) {
+                Decision::Allow if plan.always_ask => Decision::Ask,
+                d => d,
+            }
+        };
         let (command, decided_by) = match decision {
             Decision::Deny(why) => {
                 entry.status = Status::Denied;
@@ -316,7 +392,7 @@ impl<B: Backend> Gateway<B> {
                 let request = self.approval_request(&entry, &host, &plan).await;
                 let answer = tokio::select! {
                     a = self.backend.approve(request) => a,
-                    _ = killed.changed() => Approval::Denied("stopped by the kill switch".into()),
+                    () = &mut stop => Approval::Denied("stopped by the kill switch".into()),
                 };
                 match answer {
                     Approval::Denied(why) => {
@@ -360,7 +436,7 @@ impl<B: Backend> Gateway<B> {
                 Ok(r) => r,
                 Err(_) => Err(format!("timed out after {}s", plan.timeout.as_secs())),
             },
-            _ = killed.changed() => Err("stopped by the kill switch".into()),
+            () = &mut stop => Err("stopped by the kill switch".into()),
         };
         let elapsed = started.elapsed();
         entry.duration_ms = Some(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
@@ -368,7 +444,22 @@ impl<B: Backend> Gateway<B> {
             Ok(out) => {
                 entry.status = Status::Done;
                 entry.exit_status = out.exit_status;
-                let text = fence(&host.alias, &out, elapsed);
+                let mut text = fence(&host.alias, &out, elapsed);
+                if let Some(up) = &plan.upload {
+                    let ok = out.exit_status == Some(0)
+                        && out.stdout.contains(&format!("sha256: {}", up.sha256));
+                    text.push_str(&if ok {
+                        format!(
+                            "\nTermly: checksum verified ({} bytes, sha256 {}).",
+                            up.bytes, up.sha256
+                        )
+                    } else {
+                        format!(
+                            "\nTermly: could not verify the checksum; expected sha256 {}.",
+                            up.sha256
+                        )
+                    });
+                }
                 let shown = if out.stderr.trim().is_empty() {
                     out.stdout.clone()
                 } else {
@@ -427,6 +518,9 @@ impl<B: Backend> Gateway<B> {
         ApprovalRequest {
             id: entry.id.clone(),
             agent: entry.agent.clone(),
+            agent_id: entry.agent_id.clone(),
+            upload: plan.upload.clone(),
+            read_path: (entry.tool == "read_file").then(|| plan.subject.clone()),
             host_id: host.id.clone(),
             host_alias: host.alias.clone(),
             tool: entry.tool.clone(),
@@ -701,6 +795,96 @@ pub(crate) mod tests {
         }
         assert!(gw.call("a", "list_hosts", &Map::new()).await.is_error);
         assert!(!gw.call("b", "list_hosts", &Map::new()).await.is_error);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn user_rules_decide_per_host() {
+        use crate::policy::{RuleAction, RuleScope};
+        let (gw, mock) = gateway(PermissionLevel::Ask, None);
+        gw.set_rules(vec![
+            UserRule {
+                id: "1".into(),
+                scope: RuleScope::Tag { tag: "prod".into() },
+                pattern: "systemctl restart app".into(),
+                action: RuleAction::Allow,
+            },
+            UserRule {
+                id: "2".into(),
+                scope: RuleScope::Host { id: "id-1".into() },
+                pattern: "/var/log/*".into(),
+                action: RuleAction::Deny,
+            },
+        ]);
+        let r = gw
+            .call(
+                "a",
+                "run_command",
+                &args(json!({ "host": "web", "command": "systemctl  restart app", "reason": "r" })),
+            )
+            .await;
+        assert!(!r.is_error, "{}", r.text);
+        assert!(mock.asked.lock().unwrap().is_empty());
+        let r = gw
+            .call(
+                "a",
+                "read_file",
+                &args(json!({ "host": "web", "path": "/var/log/syslog" })),
+            )
+            .await;
+        assert!(r.is_error && r.text.contains("user's rule"), "{}", r.text);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn local_uploads_always_ask_and_report_checksum() {
+        let (gw, mock) = gateway(
+            PermissionLevel::Auto,
+            Some(Approval::Approved { command: None }),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"hi\n").unwrap();
+        let r = gw
+            .call(
+                "a",
+                "upload_file",
+                &args(json!({ "host": "web", "path": "/tmp/f", "local_path": file.to_str().unwrap(), "reason": "r" })),
+            )
+            .await;
+        assert!(r.text.contains("could not verify"), "{}", r.text);
+        let asked = mock.asked.lock().unwrap();
+        assert_eq!(asked[0].upload.as_ref().unwrap().bytes, 3);
+        assert!(!asked[0].editable);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn agent_kill_stops_only_that_agent() {
+        let (gw, mock) = gateway(PermissionLevel::Ask, None);
+        let gw = Arc::new(gw);
+        let spawn = |id: &'static str| {
+            let gw = gw.clone();
+            tokio::spawn(async move {
+                gw.call(
+                    Caller {
+                        id: id.into(),
+                        name: id.into(),
+                    },
+                    "run_command",
+                    &args(json!({ "host": "web", "command": "ls", "reason": "r" })),
+                )
+                .await
+            })
+        };
+        let a = spawn("a");
+        let b = spawn("b");
+        while mock.asked.lock().unwrap().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+        gw.kill_agent("a");
+        let r = a.await.unwrap();
+        assert!(r.is_error && r.text.contains("kill switch"));
+        assert!(!b.is_finished());
+        gw.kill_all();
+        assert!(b.await.unwrap().is_error);
     }
 
     #[tokio::test(flavor = "current_thread")]

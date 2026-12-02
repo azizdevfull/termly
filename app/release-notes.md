@@ -1,2 +1,4 @@
-- "Trust and connect" on a first connection now works even when ~/.ssh/known_hosts has lines Termly can't read (hashed, wildcard, @cert-authority or unusual key types); before, the prompt came back again and again
-- If a host key check fails for another reason, Termly now shows the reason instead of repeating the prompt
+- **One token per agent.** Add Claude Code, Claude Desktop, Cursor and others as separate agents. Each shows by name in approvals and the activity log, and can be turned off, given a new token or removed on its own; turning one off stops what it is doing at once. Your existing setup keeps working as the "Default" agent.
+- **Your own rules.** Per host, per tag or everywhere: always ask, allow or deny a command or path pattern (`docker compose * restart`, `/etc/nginx/*`). Blocked commands stay blocked, read-only hosts stay read-only, and allow rules never match chained commands.
+- **read_file.** Agents can read files with line numbers, page by page. Files that may hold secrets (private keys, .env, /etc/shadow, cloud credentials) need your approval, and so do commands that read them.
+- **upload_file.** Agents can upload files they send, or files from your computer (always asks first). Missing folders are created, existing files are backed up, and the SHA-256 is checked after upload.

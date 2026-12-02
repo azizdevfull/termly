@@ -100,7 +100,8 @@ Goal: agents can change things, with guardrails.
 
 Goal: Termly is also a daily-driver SSH client for humans.
 
-- [ ] Terminal tabs, split panes, themes, fonts
+- [x] Terminal tabs: xterm.js, PTY, resize, reconnect
+- [ ] Split panes, terminal themes, fonts
 - [ ] Session restore and auto-reconnect
 - [ ] SFTP dual-pane file manager, drag-and-drop
 - [ ] Port forwarding: local / remote / dynamic (SOCKS)

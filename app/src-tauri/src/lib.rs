@@ -1,5 +1,7 @@
 mod hosts;
 mod secrets;
+mod sessions;
+mod wsl;
 
 use std::sync::Arc;
 
@@ -11,6 +13,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let home = app.path().home_dir().ok();
@@ -18,6 +21,7 @@ pub fn run() {
                 user_file: home.as_ref().map(|h| h.join(".ssh").join("known_hosts")),
                 termly_file: data.join("known_hosts"),
             });
+            app.manage(sessions::Sessions::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
                 secrets: Box::new(secrets::KeychainSecrets),
@@ -32,6 +36,10 @@ pub fn run() {
             hosts::host_delete,
             hosts::ssh_config_import,
             hosts::host_test,
+            sessions::session_open,
+            sessions::session_write,
+            sessions::session_resize,
+            sessions::session_close,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Termly");

@@ -12,11 +12,30 @@ import { useTheme } from "@/lib/theme";
 import { useHosts } from "@/lib/hosts";
 import { checkForUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
+import { useTabs } from "@/lib/tabs";
+import { cn } from "@/lib/utils";
+import { TerminalView } from "@/views/terminal";
 import { Welcome } from "@/views/welcome";
 
 export function App() {
   const { theme, toggle } = useTheme();
   const version = useAppVersion();
+  const tabs = useTabs((s) => s.tabs);
+  const active = useTabs((s) => s.active);
+
+  useEffect(() => {
+    // Ctrl+W belongs to the shell (delete word), so tabs close with Ctrl+Shift+W.
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        const t = useTabs.getState();
+        t.close(t.active);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   useEffect(() => {
     useHosts
@@ -49,8 +68,28 @@ export function App() {
           <Panel minSize={40}>
             <div className="flex h-full min-w-0 flex-col">
               <TabBar />
-              <div className="min-h-0 flex-1">
-                <Welcome />
+              <div className="relative min-h-0 flex-1">
+                {tabs.map((t) => (
+                  <div
+                    key={t.id}
+                    className={cn(
+                      "absolute inset-0",
+                      t.id !== active && "invisible",
+                    )}
+                  >
+                    {t.kind === "welcome" ? (
+                      <Welcome />
+                    ) : (
+                      <TerminalView
+                        tabId={t.id}
+                        hostId={t.hostId}
+                        title={t.title}
+                        active={t.id === active}
+                        theme={theme}
+                      />
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           </Panel>

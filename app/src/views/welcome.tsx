@@ -32,10 +32,10 @@ const actions: {
 ];
 
 const shortcuts: [string, string][] = [
-  ["Ctrl K", "Search hosts & commands"],
-  ["Ctrl T", "New terminal tab"],
-  ["Ctrl W", "Close tab"],
-  ["Ctrl Shift A", "Show AI activity"],
+  ["Double-click", "Open a terminal on a host"],
+  ["Ctrl Shift W", "Close terminal tab"],
+  ["Middle-click", "Close a tab"],
+  ["Ctrl K", "Search hosts & commands (soon)"],
 ];
 
 export function Welcome() {

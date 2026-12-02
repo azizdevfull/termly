@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Server,
+  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/misc";
 import { authLabel, useHosts, type Host } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
+import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 const PERMISSION_DOT: Record<Host["permission"], string> = {
@@ -43,7 +45,7 @@ function HostRow({ host }: { host: Host }) {
   const { openEditor } = useHosts.getState();
   return (
     <div
-      onDoubleClick={() => openEditor(host)}
+      onDoubleClick={() => useTabs.getState().openTerminal(host)}
       className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent/60"
     >
       <span className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
@@ -65,6 +67,16 @@ function HostRow({ host }: { host: Host }) {
         </span>
       </span>
       <span className="hidden items-center group-hover:flex">
+        <Tooltip content="Open terminal">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            onClick={() => useTabs.getState().openTerminal(host)}
+            aria-label={`Open terminal on ${host.alias}`}
+          >
+            <SquareTerminal />
+          </Button>
+        </Tooltip>
         <Tooltip content="Test connection">
           <Button
             size="icon-xs"

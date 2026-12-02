@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use termly_core::ssh::{self, Credentials, KnownHosts, Target, TestOutcome};
+use termly_core::ssh::{self, ConnectRequest, Credentials, KnownHosts, TestOutcome};
 use termly_core::{
     AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, secret_key, ssh_config,
 };
@@ -188,42 +188,55 @@ pub struct TestInput {
     accept_fingerprint: Option<String>,
 }
 
-#[tauri::command]
-pub async fn host_test(state: State<'_, AppState>, input: TestInput) -> CmdResult<TestOutcome> {
-    let stored = |kind| {
-        input
-            .id
-            .as_deref()
-            .and_then(|id| state.secrets.get(&secret_key(id, kind)))
-    };
-    let credentials = match expand_key_path(input.auth, state.home.as_deref()) {
+/// Builds a connect request; typed secrets win over stored ones.
+pub fn connect_request(
+    state: &AppState,
+    id: Option<&str>,
+    target: (&str, u16, &str),
+    auth: AuthMethod,
+    typed_password: Option<String>,
+    typed_passphrase: Option<String>,
+    accept_fingerprint: Option<String>,
+) -> CmdResult<ConnectRequest> {
+    let stored = |kind| id.and_then(|id| state.secrets.get(&secret_key(id, kind)));
+    let credentials = match expand_key_path(auth, state.home.as_deref()) {
         AuthMethod::Password => Credentials::Password(
-            input
-                .password
+            typed_password
                 .filter(|p| !p.is_empty())
                 .or_else(|| stored(SecretKind::Password))
                 .ok_or("Enter the password first")?,
         ),
         AuthMethod::PrivateKey { path } => Credentials::Key {
             path,
-            passphrase: input
-                .passphrase
+            passphrase: typed_passphrase
                 .filter(|p| !p.is_empty())
                 .or_else(|| stored(SecretKind::Passphrase)),
         },
         AuthMethod::Agent => Credentials::AgentOrDefaultKeys,
     };
-    let target = Target {
-        address: input.address.trim(),
-        port: input.port,
-        user: input.user.trim(),
-    };
-    Ok(ssh::test_connection(
-        target,
+    let (address, port, user) = target;
+    Ok(ConnectRequest {
+        address: address.trim().to_owned(),
+        port,
+        user: user.trim().to_owned(),
         credentials,
-        state.known_hosts.clone(),
-        state.home.as_deref(),
+        known: state.known_hosts.clone(),
+        key_dirs: state.home.iter().map(|h| h.join(".ssh")).collect(),
+        fallback_key_dirs: Some(Box::new(crate::wsl::ssh_dirs)),
+        accept_fingerprint,
+    })
+}
+
+#[tauri::command]
+pub async fn host_test(state: State<'_, AppState>, input: TestInput) -> CmdResult<TestOutcome> {
+    let req = connect_request(
+        &state,
+        input.id.as_deref(),
+        (&input.address, input.port, &input.user),
+        input.auth,
+        input.password,
+        input.passphrase,
         input.accept_fingerprint,
-    )
-    .await)
+    )?;
+    Ok(ssh::test_connection(req).await)
 }

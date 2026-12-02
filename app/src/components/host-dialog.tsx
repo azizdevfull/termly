@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Eye, EyeOff, Loader2, Plug, Server } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,22 @@ const PERMISSION_OPTIONS: {
     hint: "Safe changes run on their own; dangerous commands still wait for you.",
   },
 ];
+
+/** File picker opening in ~/.ssh; WSL keys are under \\wsl.localhost. */
+async function pickKeyFile(): Promise<string | null> {
+  if (!isTauri()) return null;
+  const [{ open }, { homeDir, join }] = await Promise.all([
+    import("@tauri-apps/plugin-dialog"),
+    import("@tauri-apps/api/path"),
+  ]);
+  const picked = await open({
+    title: "Choose a private key",
+    defaultPath: await join(await homeDir(), ".ssh"),
+    multiple: false,
+    directory: false,
+  });
+  return typeof picked === "string" ? picked : null;
+}
 
 function Field({
   label,
@@ -365,12 +382,27 @@ function HostForm({ editing }: { editing: Host | null }) {
           {form.authKind === "private-key" && (
             <>
               <Field label="Private key file" className="col-span-4">
-                <Input
-                  value={form.keyPath}
-                  onChange={(e) => set("keyPath", e.target.value)}
-                  placeholder="~/.ssh/id_ed25519"
-                  className="font-mono text-xs"
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    value={form.keyPath}
+                    onChange={(e) => set("keyPath", e.target.value)}
+                    placeholder="~/.ssh/id_ed25519"
+                    className="font-mono text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    onClick={() =>
+                      void pickKeyFile().then(
+                        (path) => path && set("keyPath", path),
+                      )
+                    }
+                  >
+                    Browse…
+                  </Button>
+                </div>
               </Field>
               <Field
                 label="Passphrase"

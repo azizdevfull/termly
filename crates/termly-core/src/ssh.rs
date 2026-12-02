@@ -1,4 +1,5 @@
-//! SSH connections: host key verification, authentication and a connection test.
+//! SSH connections: host key verification, authentication, connection tests
+//! and interactive shell sessions.
 //!
 //! Host keys are checked against the user's `~/.ssh/known_hosts` first, then
 //! Termly's own file. An unknown key is never trusted silently: the caller
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{ChannelMsg, Disconnect};
+use russh::{ChannelMsg, ChannelWriteHalf, Disconnect};
 use serde::Serialize;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
@@ -25,14 +26,26 @@ pub enum Credentials {
         path: PathBuf,
         passphrase: Option<String>,
     },
-    /// ssh-agent first, then the default keys in `~/.ssh`, like `ssh` does.
+    /// ssh-agent first, then default keys, like `ssh` does.
     AgentOrDefaultKeys,
 }
 
-pub struct Target<'a> {
-    pub address: &'a str,
+/// Extra key folders to try only if everything else failed (e.g. WSL homes).
+/// Lazy, because finding them can be slow.
+pub type FallbackKeyDirs = Box<dyn FnOnce() -> Vec<PathBuf> + Send>;
+
+/// Everything needed to open one authenticated connection.
+pub struct ConnectRequest {
+    pub address: String,
     pub port: u16,
-    pub user: &'a str,
+    pub user: String,
+    pub credentials: Credentials,
+    pub known: Arc<KnownHosts>,
+    /// Folders holding default keys (`~/.ssh`), tried after the agent.
+    pub key_dirs: Vec<PathBuf>,
+    pub fallback_key_dirs: Option<FallbackKeyDirs>,
+    /// Fingerprint the user approved after an `unknown-host-key` outcome.
+    pub accept_fingerprint: Option<String>,
 }
 
 /// Where host keys are looked up and learned.
@@ -86,7 +99,7 @@ enum KeyVerdict {
     },
 }
 
-struct Verifier {
+pub struct Verifier {
     host: String,
     port: u16,
     known: Arc<KnownHosts>,
@@ -176,35 +189,53 @@ impl client::Handler for Verifier {
     }
 }
 
-/// Connects, authenticates, runs `uname -srm`, and disconnects.
-pub async fn test_connection(
-    target: Target<'_>,
-    credentials: Credentials,
-    known: Arc<KnownHosts>,
-    home: Option<&Path>,
-    accept_fingerprint: Option<String>,
-) -> TestOutcome {
-    let started = Instant::now();
+fn error(message: String) -> TestOutcome {
+    TestOutcome::Error { message }
+}
+
+/// A connected, authenticated session. Dropping it disconnects.
+pub struct Connection {
+    handle: Handle<Verifier>,
+    pub auth_method: String,
+}
+
+/// Connects and authenticates. `Err` is never `TestOutcome::Ok`.
+/// `interactive` keeps idle connections alive instead of timing them out.
+pub async fn connect(req: ConnectRequest, interactive: bool) -> Result<Connection, TestOutcome> {
     let verdict = Arc::new(Mutex::new(None));
     let verifier = Verifier {
-        host: target.address.to_owned(),
-        port: target.port,
-        known,
-        accept_fingerprint,
+        host: req.address.clone(),
+        port: req.port,
+        known: req.known,
+        accept_fingerprint: req.accept_fingerprint,
         verdict: verdict.clone(),
     };
-    let config = Arc::new(client::Config {
-        inactivity_timeout: Some(Duration::from_secs(30)),
-        ..Default::default()
+    let config = Arc::new(if interactive {
+        client::Config {
+            inactivity_timeout: None,
+            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_max: 3,
+            ..Default::default()
+        }
+    } else {
+        client::Config {
+            inactivity_timeout: Some(Duration::from_secs(30)),
+            ..Default::default()
+        }
     });
 
-    let connect = client::connect(config, (target.address, target.port), verifier);
-    let mut handle = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-        Err(_) => return error(format!("timed out after {}s", CONNECT_TIMEOUT.as_secs())),
+    let dial = client::connect(config, (req.address.as_str(), req.port), verifier);
+    let mut handle = match tokio::time::timeout(CONNECT_TIMEOUT, dial).await {
+        Err(_) => {
+            return Err(error(format!(
+                "timed out after {}s",
+                CONNECT_TIMEOUT.as_secs()
+            )));
+        }
         Ok(Ok(h)) => h,
         Ok(Err(e)) => {
             let seen = verdict.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            return match seen {
+            return Err(match seen {
                 Some(KeyVerdict::Unknown {
                     fingerprint,
                     algorithm,
@@ -220,38 +251,124 @@ pub async fn test_connection(
                     algorithm,
                 },
                 _ => error(e.to_string()),
-            };
+            });
         }
     };
 
-    let auth = tokio::time::timeout(
-        CONNECT_TIMEOUT,
-        authenticate(&mut handle, target.user, credentials, home),
-    )
-    .await;
-    let auth_method = match auth {
-        Err(_) => return error("authentication timed out".into()),
-        Ok(Err(e)) => return error(e),
-        Ok(Ok(Err(tried))) => return TestOutcome::AuthFailed { tried },
-        Ok(Ok(Ok(method))) => method,
+    let auth = authenticate(
+        &mut handle,
+        &req.user,
+        req.credentials,
+        &req.key_dirs,
+        req.fallback_key_dirs,
+    );
+    match tokio::time::timeout(CONNECT_TIMEOUT * 2, auth).await {
+        Err(_) => Err(error("authentication timed out".into())),
+        Ok(Err(e)) => Err(error(e)),
+        Ok(Ok(Err(tried))) => Err(TestOutcome::AuthFailed { tried }),
+        Ok(Ok(Ok(auth_method))) => Ok(Connection {
+            handle,
+            auth_method,
+        }),
+    }
+}
+
+/// Connects, authenticates, runs `uname -srm`, and disconnects.
+pub async fn test_connection(req: ConnectRequest) -> TestOutcome {
+    let started = Instant::now();
+    let conn = match connect(req, false).await {
+        Ok(c) => c,
+        Err(outcome) => return outcome,
     };
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-
-    let server = tokio::time::timeout(EXEC_TIMEOUT, exec(&handle, "uname -srm"))
+    let server = tokio::time::timeout(EXEC_TIMEOUT, exec(&conn.handle, "uname -srm"))
         .await
         .ok()
         .flatten();
-    let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
-
+    let _ = conn
+        .handle
+        .disconnect(Disconnect::ByApplication, "", "en")
+        .await;
     TestOutcome::Ok {
         latency_ms,
-        auth_method,
+        auth_method: conn.auth_method,
         server,
     }
 }
 
-fn error(message: String) -> TestOutcome {
-    TestOutcome::Error { message }
+/// Output of an interactive shell.
+pub enum ShellEvent {
+    Data(Vec<u8>),
+    /// The shell ended; no more events follow.
+    Closed {
+        exit_status: Option<u32>,
+    },
+}
+
+/// A running interactive shell with a PTY.
+pub struct ShellSession {
+    writer: ChannelWriteHalf<client::Msg>,
+    // Keeps the connection open for as long as the session lives.
+    _conn: Connection,
+}
+
+impl ShellSession {
+    /// Opens a PTY shell on `conn`; `on_event` runs on a background task.
+    pub async fn open(
+        conn: Connection,
+        cols: u32,
+        rows: u32,
+        on_event: impl Fn(ShellEvent) + Send + 'static,
+    ) -> Result<Self, String> {
+        let channel = conn
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(|e| format!("could not open a session: {e}"))?;
+        channel
+            .request_pty(false, "xterm-256color", cols, rows, 0, 0, &[])
+            .await
+            .map_err(|e| format!("could not allocate a terminal: {e}"))?;
+        channel
+            .request_shell(false)
+            .await
+            .map_err(|e| format!("could not start a shell: {e}"))?;
+        let (mut reader, writer) = channel.split();
+        tokio::spawn(async move {
+            let mut exit_status = None;
+            while let Some(msg) = reader.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                        on_event(ShellEvent::Data(data.to_vec()));
+                    }
+                    ChannelMsg::ExitStatus { exit_status: s } => exit_status = Some(s),
+                    ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            on_event(ShellEvent::Closed { exit_status });
+        });
+        Ok(Self {
+            writer,
+            _conn: conn,
+        })
+    }
+
+    pub async fn write(&self, bytes: &[u8]) -> Result<(), String> {
+        self.writer.data(bytes).await.map_err(|e| e.to_string())
+    }
+
+    pub async fn resize(&self, cols: u32, rows: u32) -> Result<(), String> {
+        self.writer
+            .window_change(cols, rows, 0, 0)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn close(&self) {
+        let _ = self.writer.eof().await;
+        let _ = self.writer.close().await;
+    }
 }
 
 /// `Ok(Ok(method))` on success, `Ok(Err(tried))` when every method was refused.
@@ -259,7 +376,8 @@ async fn authenticate(
     handle: &mut Handle<Verifier>,
     user: &str,
     credentials: Credentials,
-    home: Option<&Path>,
+    key_dirs: &[PathBuf],
+    fallback_key_dirs: Option<FallbackKeyDirs>,
 ) -> Result<Result<String, Vec<String>>, String> {
     let mut tried = Vec::new();
     match credentials {
@@ -287,27 +405,44 @@ async fn authenticate(
                 Ok(None) => tried.push("ssh-agent".into()),
                 Err(why) => tried.push(format!("ssh-agent: {why}")),
             }
-            let dir = home.map(|h| h.join(".ssh"));
-            for name in DEFAULT_KEYS {
-                let Some(path) = dir.as_ref().map(|d| d.join(name)) else {
-                    break;
-                };
-                if !path.exists() {
-                    continue;
-                }
-                match keys::load_secret_key(&path, None) {
-                    Ok(key) => {
-                        if try_key(handle, user, key).await? {
-                            return Ok(Ok(format!("key {}", path.display())));
-                        }
-                        tried.push(format!("key {}", path.display()));
-                    }
-                    Err(e) => tried.push(format!("key {}: {}", path.display(), key_error(&e))),
+            if let Some(method) = try_default_keys(handle, user, key_dirs, &mut tried).await? {
+                return Ok(Ok(method));
+            }
+            if let Some(more) = fallback_key_dirs {
+                let dirs = more();
+                if let Some(method) = try_default_keys(handle, user, &dirs, &mut tried).await? {
+                    return Ok(Ok(method));
                 }
             }
         }
     }
     Ok(Err(tried))
+}
+
+async fn try_default_keys(
+    handle: &mut Handle<Verifier>,
+    user: &str,
+    dirs: &[PathBuf],
+    tried: &mut Vec<String>,
+) -> Result<Option<String>, String> {
+    for dir in dirs {
+        for name in DEFAULT_KEYS {
+            let path = dir.join(name);
+            if !path.is_file() {
+                continue;
+            }
+            match keys::load_secret_key(&path, None) {
+                Ok(key) => {
+                    if try_key(handle, user, key).await? {
+                        return Ok(Some(format!("key {}", path.display())));
+                    }
+                    tried.push(format!("key {}", path.display()));
+                }
+                Err(e) => tried.push(format!("key {}: {}", path.display(), key_error(&e))),
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn key_error(e: &keys::Error) -> String {
@@ -510,6 +645,19 @@ mod tests {
 mod live {
     use super::*;
 
+    fn request(known: &Arc<KnownHosts>, accept: Option<String>) -> ConnectRequest {
+        ConnectRequest {
+            address: "github.com".into(),
+            port: 22,
+            user: "git".into(),
+            credentials: Credentials::Password("x".into()),
+            known: known.clone(),
+            key_dirs: vec![],
+            fallback_key_dirs: None,
+            accept_fingerprint: accept,
+        }
+    }
+
     #[tokio::test(flavor = "current_thread")]
     #[ignore = "needs network"]
     async fn live_github_host_key_flow() {
@@ -518,42 +666,175 @@ mod live {
             user_file: None,
             termly_file: dir.path().join("known_hosts"),
         });
-        let target = || Target {
-            address: "github.com",
-            port: 22,
-            user: "git",
-        };
-        let first = test_connection(
-            target(),
-            Credentials::Password("x".into()),
-            known.clone(),
-            None,
-            None,
-        )
-        .await;
+        let first = test_connection(request(&known, None)).await;
         let TestOutcome::UnknownHostKey { fingerprint, .. } = first else {
             panic!("expected unknown host key, got {first:?}");
         };
-        let second = test_connection(
-            target(),
-            Credentials::Password("x".into()),
-            known.clone(),
-            None,
-            Some(fingerprint),
-        )
-        .await;
+        let second = test_connection(request(&known, Some(fingerprint))).await;
         assert!(
             matches!(second, TestOutcome::AuthFailed { .. }),
             "{second:?}"
         );
-        let third = test_connection(
-            target(),
-            Credentials::Password("x".into()),
-            known,
-            None,
-            None,
-        )
-        .await;
+        let third = test_connection(request(&known, None)).await;
         assert!(matches!(third, TestOutcome::AuthFailed { .. }), "{third:?}");
+    }
+}
+
+/// End-to-end shell session against an in-process russh server.
+#[cfg(test)]
+mod shell_loopback {
+    use super::*;
+    use russh::server::{self, Auth, Msg, Session};
+    use russh::{Channel, ChannelId};
+    use tokio::sync::mpsc;
+
+    /// Throwaway host key used only by this test server.
+    const HOST_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACD/7FCsiokDFy6nMpHGwQC2J5JaBarfB/uUQK48ELGoOAAAAJAbyUUxG8lF
+MQAAAAtzc2gtZWQyNTUxOQAAACD/7FCsiokDFy6nMpHGwQC2J5JaBarfB/uUQK48ELGoOA
+AAAEDMyx+Q8Gr3VaDmIem8fT4waerUhaZG7HnR+JyVG51iF//sUKyKiQMXLqcykcbBALYn
+kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
+-----END OPENSSH PRIVATE KEY-----";
+
+    #[derive(Clone, Default)]
+    struct Echo {
+        sizes: Arc<Mutex<Vec<(u32, u32)>>>,
+    }
+
+    impl server::Handler for Echo {
+        type Error = russh::Error;
+
+        async fn auth_password(&mut self, _: &str, password: &str) -> Result<Auth, Self::Error> {
+            Ok(if password == "pw" {
+                Auth::Accept
+            } else {
+                Auth::reject()
+            })
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _: Channel<Msg>,
+            reply: server::ChannelOpenHandle,
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            reply.accept().await;
+            Ok(())
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        async fn pty_request(
+            &mut self,
+            _: ChannelId,
+            _: &str,
+            cols: u32,
+            rows: u32,
+            _: u32,
+            _: u32,
+            _: &[(russh::Pty, u32)],
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            self.sizes.lock().unwrap().push((cols, rows));
+            Ok(())
+        }
+
+        async fn shell_request(
+            &mut self,
+            ch: ChannelId,
+            s: &mut Session,
+        ) -> Result<(), Self::Error> {
+            s.data(ch, b"ready\r\n".to_vec())?;
+            Ok(())
+        }
+
+        async fn window_change_request(
+            &mut self,
+            _: ChannelId,
+            cols: u32,
+            rows: u32,
+            _: u32,
+            _: u32,
+            _: &mut Session,
+        ) -> Result<(), Self::Error> {
+            self.sizes.lock().unwrap().push((cols, rows));
+            Ok(())
+        }
+
+        async fn data(
+            &mut self,
+            ch: ChannelId,
+            data: &[u8],
+            s: &mut Session,
+        ) -> Result<(), Self::Error> {
+            if data == b"exit\n" {
+                s.exit_status_request(ch, 0)?;
+                s.close(ch)?;
+            } else {
+                s.data(ch, data.to_vec())?;
+            }
+            Ok(())
+        }
+    }
+
+    async fn next_data(rx: &mut mpsc::UnboundedReceiver<ShellEvent>) -> Vec<u8> {
+        match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+            Ok(Some(ShellEvent::Data(d))) => d,
+            _ => panic!("expected data"),
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn shell_echo_resize_and_exit() {
+        let host_key = keys::decode_secret_key(HOST_KEY, None).unwrap();
+        let fp = fingerprint(host_key.public_key());
+        let echo = Echo::default();
+        let sizes = echo.sizes.clone();
+        let config = Arc::new(server::Config {
+            keys: vec![host_key],
+            ..Default::default()
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let running = server::run_stream(config, socket, echo).await.unwrap();
+            let _ = running.await;
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let req = ConnectRequest {
+            address: "127.0.0.1".into(),
+            port,
+            user: "me".into(),
+            credentials: Credentials::Password("pw".into()),
+            known: Arc::new(KnownHosts {
+                user_file: None,
+                termly_file: dir.path().join("known_hosts"),
+            }),
+            key_dirs: vec![],
+            fallback_key_dirs: None,
+            accept_fingerprint: Some(fp),
+        };
+        let conn = connect(req, true).await.unwrap_or_else(|o| panic!("{o:?}"));
+        assert_eq!(conn.auth_method, "password");
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let shell = ShellSession::open(conn, 80, 24, move |e| {
+            let _ = tx.send(e);
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(next_data(&mut rx).await, b"ready\r\n");
+        shell.write(b"hello").await.unwrap();
+        assert_eq!(next_data(&mut rx).await, b"hello");
+        shell.resize(120, 40).await.unwrap();
+        shell.write(b"exit\n").await.unwrap();
+        match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+            Ok(Some(ShellEvent::Closed { exit_status })) => assert_eq!(exit_status, Some(0)),
+            _ => panic!("expected close"),
+        }
+        assert_eq!(*sizes.lock().unwrap(), vec![(80, 24), (120, 40)]);
     }
 }

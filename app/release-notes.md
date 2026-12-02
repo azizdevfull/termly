@@ -1,3 +1,3 @@
-- Test connection: check any host from the editor or the host list, with latency, login method and server OS
-- Server keys are verified against ~/.ssh/known_hosts; new servers show their fingerprint for you to confirm, changed keys are blocked
-- "Agent / default" login now works like ssh: ssh-agent or Pageant first, then ~/.ssh/id_ed25519, id_ecdsa, id_rsa
+- Real SSH terminals: double-click a host (or the terminal icon) to open an interactive shell in a tab, with resize, reconnect and Ctrl+Shift+W to close
+- On Windows, keys that live only in WSL (~/.ssh inside your distro) are now tried automatically when the Windows keys are refused
+- "Browse…" button to pick a private key file, including keys under \\wsl.localhost

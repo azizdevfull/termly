@@ -82,9 +82,11 @@ try {
     Remove-Item $setup -Force -ErrorAction SilentlyContinue
 }
 
-$exe = Join-Path $env:LOCALAPPDATA 'Termly\Termly.exe'
+$exe = 'Termly.exe', 'termly-app.exe' |
+    ForEach-Object { Join-Path $env:LOCALAPPDATA "Termly\$_" } |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
 Write-Host "Termly $version is installed." -ForegroundColor Green
-if (Test-Path $exe) {
+if ($exe) {
     Write-Host "Open it from the Start menu, or run: & '$exe'"
 } else {
     Write-Host 'Open it from the Start menu.'

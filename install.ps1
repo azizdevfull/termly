@@ -50,10 +50,20 @@ if (Get-Process -Name 'Termly', 'termly-app' -ErrorAction SilentlyContinue) {
 
 $setup = Join-Path $env:TEMP "Termly_${version}_x64-setup.exe"
 Write-Host "Downloading Termly $version..."
-try {
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $setup
-} catch {
-    Fail "download failed ($($_.Exception.Message))."
+Remove-Item $setup -Force -ErrorAction SilentlyContinue
+# Windows PowerShell's Invoke-WebRequest can stall on GitHub's download
+# redirects. curl.exe ships with Windows 10 1803+ and shows progress; WebClient
+# is the fallback for older systems.
+$curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
+if ($curl) {
+    & $curl.Source -fL --progress-bar --connect-timeout 20 --retry 3 -o $setup $url
+    if ($LASTEXITCODE -ne 0) { Fail "download failed (curl exit code $LASTEXITCODE)." }
+} else {
+    try {
+        (New-Object Net.WebClient).DownloadFile($url, $setup)
+    } catch {
+        Fail "download failed ($($_.Exception.Message))."
+    }
 }
 
 try {

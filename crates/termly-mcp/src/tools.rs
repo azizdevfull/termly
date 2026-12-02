@@ -754,13 +754,14 @@ fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
 
 /// Creates missing parents, backs up an existing file, writes stdin, reports the hash.
 /// `path` is absolute, so `chmod` needs no `--` (BSD chmod would take it as a file).
+/// BSD `wc` pads its numbers, hence `tr -d ' '`.
 fn upload_command(path: &str, mode: Option<&str>) -> String {
     let q = quote(path);
     let chmod = mode.map_or_else(String::new, |m| format!("chmod {m} {q}; "));
     format!(
         "set -e; d=$(dirname -- {q}); [ -d \"$d\" ] || mkdir -p -- \"$d\"; \
          if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; \
-         cat > {q}; {chmod}echo \"wrote $(wc -c < {q}) bytes\"; \
+         cat > {q}; {chmod}echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\"; \
          echo \"sha256: $( (sha256sum -- {q} 2>/dev/null || shasum -a 256 -- {q}) | cut -d' ' -f1)\""
     )
 }
@@ -771,7 +772,7 @@ fn read_lines_command(path: &str, from: u64, to: u64) -> String {
     format!(
         "f={q}; if [ ! -e \"$f\" ]; then echo 'no such file' >&2; exit {MISSING_FILE_STATUS}; fi; \
          if [ ! -f \"$f\" ]; then echo 'not a regular file' >&2; exit 1; fi; \
-         echo \"== $(wc -c < \"$f\") bytes, $(wc -l < \"$f\") lines; showing {from}-{to}\"; \
+         echo \"== $(wc -c < \"$f\" | tr -d ' ') bytes, $(wc -l < \"$f\" | tr -d ' ') lines; showing {from}-{to}\"; \
          if [ -s \"$f\" ] && ! head -c 8192 -- \"$f\" | grep -qI ''; then echo 'binary file; not shown'; exit 0; fi; \
          awk -v a={from} -v b={to} 'NR>=a {{ printf \"%6d  %s\\n\", NR, $0 }} NR>=b {{ exit }}' \"$f\""
     )
@@ -782,7 +783,7 @@ fn write_command(path: &str) -> String {
     let q = quote(path);
     format!(
         "set -e; if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); \
-         cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; cat > {q}; echo \"wrote $(wc -c < {q}) bytes\""
+         cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; cat > {q}; echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\""
     )
 }
 

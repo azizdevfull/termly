@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.8.1 — 2026-12-03
+
+### Fixed
+
+- An agent that types `sudo` itself (and so gets "a password is required") is now told to pass `as_root` instead, and to have you reconnect Termly in its MCP settings if it does not see that option yet. Agents started before 0.8.0 keep the old tool list until they reconnect.
+
 ## 0.8.0 — 2026-12-03
 
 ### New

@@ -474,6 +474,22 @@ pub fn root_command(command: &str, password: bool) -> String {
     )
 }
 
+/// For a command that ran `sudo` itself and got stuck at the password prompt.
+pub fn plain_sudo_hint(output: &str) -> Option<&'static str> {
+    const PROMPT: [&str; 4] = [
+        "a password is required",
+        "a terminal is required",
+        "no password was provided",
+        "no tty present",
+    ];
+    PROMPT.iter().any(|m| output.contains(m)).then_some(
+        "Do not call sudo yourself: it cannot get a password here. Run the command without \
+         `sudo` and pass `as_root: true`; Termly gives sudo the password the user saved. If \
+         run_command has no `as_root` argument, your tool list is from an older Termly: ask \
+         the user to reconnect the termly MCP server.",
+    )
+}
+
 /// Explains common sudo failures, from the command's stderr.
 pub fn sudo_hint(stderr: &str, password_saved: bool) -> Option<&'static str> {
     if stderr.contains("not in the sudoers") || stderr.contains("is not allowed to execute") {

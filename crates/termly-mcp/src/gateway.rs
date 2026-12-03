@@ -489,6 +489,14 @@ impl<B: Backend> Gateway<B> {
                 {
                     text.push_str("\nTermly: ");
                     text.push_str(hint);
+                } else if !plan.as_root
+                    && !host.is_root
+                    && out.exit_status != Some(0)
+                    && let Some(hint) =
+                        tools::plain_sudo_hint(&format!("{}\n{}", out.stdout, out.stderr))
+                {
+                    text.push_str("\nTermly: ");
+                    text.push_str(hint);
                 }
                 if let Some(up) = &plan.upload {
                     let ok = out.exit_status == Some(0)
@@ -636,6 +644,13 @@ pub(crate) mod tests {
             }
             if *self.hang.lock().unwrap() {
                 std::future::pending::<()>().await;
+            }
+            if command == "sudo whoami" {
+                return Ok(ExecOutput {
+                    stderr: "sudo: a terminal is required to read the password".into(),
+                    exit_status: Some(1),
+                    ..Default::default()
+                });
             }
             if command.contains("if [ -f") {
                 return Ok(ExecOutput {
@@ -1019,6 +1034,15 @@ pub(crate) mod tests {
             asked[0].write.as_ref().unwrap().old.as_deref(),
             Some("old\n")
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn agents_calling_sudo_themselves_are_pointed_to_as_root() {
+        let (gw, mock) = gateway(PermissionLevel::Auto, None);
+        not_root(&mock, SudoMode::Password);
+        let a = args(json!({ "host": "web", "command": "sudo whoami", "reason": "r" }));
+        let r = gw.call("a", "run_command", &a).await;
+        assert!(r.text.contains("pass `as_root: true`"), "{}", r.text);
     }
 
     #[tokio::test(flavor = "current_thread")]

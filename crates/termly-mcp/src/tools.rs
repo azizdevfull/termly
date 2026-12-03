@@ -390,6 +390,9 @@ impl<'a> Args<'a> {
         match self.0.get(key) {
             None | Some(Value::Null) => Ok(false),
             Some(Value::Bool(b)) => Ok(*b),
+            // Clients that do not know the argument from the schema send it as text.
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("true") => Ok(true),
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("false") => Ok(false),
             Some(_) => Err(format!("`{key}` must be true or false")),
         }
     }
@@ -960,6 +963,8 @@ mod tests {
         let a = args(json!({ "host": "h", "path": "/var/log/syslog", "as_root": true }));
         let p = plan("read_file", &Args::new(&a), false).unwrap();
         assert!(p.as_root && !p.always_ask);
+        let a = args(json!({ "host": "h", "command": "id", "reason": "r", "as_root": "true" }));
+        assert!(plan("run_command", &Args::new(&a), false).unwrap().as_root);
         let a = args(json!({ "host": "h", "command": "id", "reason": "r", "as_root": "yes" }));
         assert!(plan("run_command", &Args::new(&a), false).is_err());
     }

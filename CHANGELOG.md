@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.8.2 — 2026-12-03
+
+### Fixed
+
+- `as_root` now works from agents that still have the tool list from before 0.8.0 (they send it as text, "true").
+
 ## 0.8.1 — 2026-12-03
 
 ### Fixed

@@ -3,6 +3,9 @@ import { create } from "zustand";
 
 export type PermissionLevel = "read-only" | "ask" | "auto";
 
+/** Where sudo gets its password when an agent runs something as root. */
+export type SudoMode = "no-password" | "login-password" | "password";
+
 export type AuthMethod =
   | { kind: "password" }
   | { kind: "private-key"; path: string }
@@ -21,8 +24,10 @@ export interface Host {
   folder?: string | null;
   /** Id of the saved host to connect through first. */
   jump?: string | null;
+  sudo?: SudoMode;
   hasPassword: boolean;
   hasPassphrase: boolean;
+  hasSudoPassword: boolean;
 }
 
 export interface HostInput {
@@ -40,6 +45,9 @@ export interface HostInput {
   password?: string;
   /** Omitted keeps the stored passphrase; "" removes it. */
   passphrase?: string;
+  sudo: SudoMode;
+  /** For sudo "password": omitted keeps the stored one. */
+  sudoPassword?: string;
 }
 
 export interface ImportResult {

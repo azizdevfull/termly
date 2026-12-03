@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use termly_core::ssh::{self, ConnectRequest, Credentials, KnownHosts, TestOutcome};
 use termly_core::{
-    AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, secret_key, ssh_config,
+    AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, SudoMode, secret_key,
+    ssh_config,
 };
 
 pub struct AppState {
@@ -27,6 +28,7 @@ pub struct HostView {
     host: Host,
     has_password: bool,
     has_passphrase: bool,
+    has_sudo_password: bool,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +53,10 @@ pub struct HostInput {
     password: Option<String>,
     /// `None` keeps the stored passphrase; `Some("")` removes it.
     passphrase: Option<String>,
+    #[serde(default)]
+    sudo: SudoMode,
+    /// For `SudoMode::Password`: `None` keeps the stored one; `Some` replaces it.
+    sudo_password: Option<String>,
 }
 
 fn view(state: &AppState, host: Host) -> HostView {
@@ -58,6 +64,7 @@ fn view(state: &AppState, host: Host) -> HostView {
     HostView {
         has_password: has(SecretKind::Password),
         has_passphrase: has(SecretKind::Passphrase),
+        has_sudo_password: has(SecretKind::SudoPassword),
         host,
     }
 }
@@ -103,9 +110,26 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
         permission: input.permission,
         folder: termly_core::normalize_folder(input.folder.as_deref()),
         jump: input.jump.filter(|j| !j.trim().is_empty()),
+        sudo: input.sudo,
     };
     if let Some(jump) = &host.jump {
         jump_chain(&state, jump, Some(&host.id))?;
+    }
+    let sudo_password = input.sudo_password.filter(|p| !p.is_empty());
+    if host.sudo == SudoMode::Password {
+        if sudo_password
+            .as_deref()
+            .is_some_and(|p| p.contains(['\n', '\r']))
+        {
+            return Err("The sudo password cannot contain a line break".into());
+        }
+        let stored = state
+            .secrets
+            .get(&secret_key(&host.id, SecretKind::SudoPassword))
+            .is_some();
+        if sudo_password.is_none() && !stored {
+            return Err("Enter the sudo password, or choose another sudo option".into());
+        }
     }
     let host = state.hosts.save(host).map_err(|e| e.to_string())?;
 
@@ -129,6 +153,13 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
             set_secret(&state, &host.id, SecretKind::Passphrase, None)?;
         }
     }
+    if host.sudo == SudoMode::Password {
+        if let Some(pw) = sudo_password.as_deref() {
+            set_secret(&state, &host.id, SecretKind::SudoPassword, Some(pw))?;
+        }
+    } else {
+        set_secret(&state, &host.id, SecretKind::SudoPassword, None)?;
+    }
     Ok(view(&state, host))
 }
 
@@ -136,7 +167,11 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
 pub fn host_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.hosts.delete(&id).map_err(|e| e.to_string())?;
     // The host is gone either way; a stale keychain entry is only clutter.
-    for kind in [SecretKind::Password, SecretKind::Passphrase] {
+    for kind in [
+        SecretKind::Password,
+        SecretKind::Passphrase,
+        SecretKind::SudoPassword,
+    ] {
         let _ = state.secrets.set(&secret_key(&id, kind), None);
     }
     Ok(())

@@ -187,6 +187,7 @@ pub fn secret_key(host_id: &str, kind: SecretKind) -> String {
     let kind = match kind {
         SecretKind::Password => "password",
         SecretKind::Passphrase => "passphrase",
+        SecretKind::SudoPassword => "sudo-password",
     };
     format!("host:{host_id}:{kind}")
 }
@@ -195,6 +196,8 @@ pub fn secret_key(host_id: &str, kind: SecretKind) -> String {
 pub enum SecretKind {
     Password,
     Passphrase,
+    /// Password `sudo` asks for, when it differs from the login password.
+    SudoPassword,
 }
 
 /// In-memory secrets for tests and platforms without a keychain.
@@ -237,6 +240,7 @@ mod tests {
             permission: PermissionLevel::Ask,
             folder: None,
             jump: None,
+            sudo: crate::SudoMode::default(),
         }
     }
 

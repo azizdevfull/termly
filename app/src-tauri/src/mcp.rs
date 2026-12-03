@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
+use termly_core::{SecretKind, SudoMode, secret_key};
 use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
 use termly_mcp::policy::MAX_RULES;
@@ -79,7 +80,36 @@ impl Drop for PendingGuard {
     }
 }
 
+/// Hides a password that a server echoed back, however unlikely.
+fn scrub(out: &mut ExecOutput, secret: &str) {
+    if secret.len() >= 4 {
+        for text in [&mut out.stdout, &mut out.stderr] {
+            if text.contains(secret) {
+                *text = text.replace(secret, "********");
+            }
+        }
+    }
+}
+
 impl AppBackend {
+    /// The password `sudo` gets for this host's root commands.
+    fn sudo_password(&self, host_id: &str) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let host = state.hosts.get(host_id).ok_or("the host was removed")?;
+        let kind = match host.sudo {
+            SudoMode::NoPassword => return Err("no sudo password is set for this host".into()),
+            SudoMode::LoginPassword => SecretKind::Password,
+            SudoMode::Password => SecretKind::SudoPassword,
+        };
+        let password = state.secrets.get(&secret_key(host_id, kind)).ok_or(
+            "no sudo password is saved for this host; ask the user to set it in the host's settings in Termly",
+        )?;
+        if password.contains(['\n', '\r']) {
+            return Err("the saved sudo password contains a line break".into());
+        }
+        Ok(password)
+    }
+
     async fn connection(&self, host_id: &str) -> Result<Arc<Connection>, String> {
         {
             let mut pool = lock(&self.pool);
@@ -182,6 +212,7 @@ impl Backend for AppBackend {
             .into_iter()
             .map(|h| HostInfo {
                 is_root: h.user == "root",
+                sudo: h.sudo,
                 id: h.id,
                 alias: h.alias,
                 tags: h.tags,
@@ -196,10 +227,28 @@ impl Backend for AppBackend {
         host_id: &str,
         command: String,
         stdin: Option<Vec<u8>>,
+        sudo_password: bool,
         max_output: usize,
     ) -> Result<ExecOutput, String> {
+        // `tools::root_command` reads the password from the first line.
+        let password = if sudo_password {
+            Some(self.sudo_password(host_id)?)
+        } else {
+            None
+        };
+        let stdin = match &password {
+            Some(pw) => {
+                let mut data =
+                    Vec::with_capacity(pw.len() + 1 + stdin.as_ref().map_or(0, Vec::len));
+                data.extend_from_slice(pw.as_bytes());
+                data.push(b'\n');
+                data.extend_from_slice(stdin.as_deref().unwrap_or_default());
+                Some(data)
+            }
+            None => stdin,
+        };
         let conn = self.connection(host_id).await?;
-        match conn.run(&command, stdin.as_deref(), max_output).await {
+        let result = match conn.run(&command, stdin.as_deref(), max_output).await {
             // A pooled connection may have died since its last use: retry once.
             Err(_) if conn.is_closed() => {
                 lock(&self.pool).remove(host_id);
@@ -207,7 +256,13 @@ impl Backend for AppBackend {
                 conn.run(&command, stdin.as_deref(), max_output).await
             }
             other => other,
-        }
+        };
+        result.map(|mut out| {
+            if let Some(pw) = &password {
+                scrub(&mut out, pw);
+            }
+            out
+        })
     }
 
     async fn approve(&self, request: ApprovalRequest) -> Approval {

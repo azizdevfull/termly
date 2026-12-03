@@ -22,6 +22,7 @@ import {
   type HostInput,
   testHost,
   type PermissionLevel,
+  type SudoMode,
 } from "@/lib/hosts";
 import {
   Select,
@@ -48,6 +49,7 @@ interface Form {
   /** Jump host id, or "none". */
   jump: string;
   permission: PermissionLevel;
+  sudo: SudoMode;
 }
 
 const blank: Form = {
@@ -61,6 +63,7 @@ const blank: Form = {
   folder: "",
   jump: "none",
   permission: "ask",
+  sudo: "no-password",
 };
 
 function fromHost(h: Host): Form {
@@ -75,6 +78,7 @@ function fromHost(h: Host): Form {
     folder: h.folder ?? "",
     jump: h.jump ?? "none",
     permission: h.permission,
+    sudo: h.sudo ?? "no-password",
   };
 }
 
@@ -105,6 +109,24 @@ const PERMISSION_OPTIONS: {
     hint: "Safe changes run on their own; dangerous commands still wait for you.",
   },
 ];
+
+const SUDO_HINT: Record<SudoMode, string> = {
+  "no-password":
+    "Root commands work only where sudo needs no password (NOPASSWD in sudoers).",
+  "login-password": "sudo gets the login password. Agents never see it.",
+  password: "sudo gets this password. Agents never see it.",
+};
+
+/** The sudo modes that fit an auth method: "login" needs a login password. */
+function sudoOptions(authKind: AuthKind): { value: SudoMode; label: string }[] {
+  return [
+    { value: "no-password", label: "No password" },
+    ...(authKind === "password"
+      ? [{ value: "login-password" as const, label: "Login password" }]
+      : []),
+    { value: "password", label: "Sudo password" },
+  ];
+}
 
 /** File picker opening in ~/.ssh; WSL keys are under \\wsl.localhost. */
 async function pickKeyFile(): Promise<string | null> {
@@ -209,6 +231,7 @@ function HostForm({ editing }: { editing: Host | null }) {
   );
   const [password, setPassword] = useState("");
   const [passphrase, setPassphrase] = useState("");
+  const [sudoPassword, setSudoPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<TestState>({ state: "idle" });
 
@@ -219,13 +242,27 @@ function HostForm({ editing }: { editing: Host | null }) {
   const portValid = Number.isInteger(port) && port > 0 && port < 65536;
   const needsPassword =
     form.authKind === "password" && !editing?.hasPassword && !password;
+  const isRoot = form.user.trim() === "root";
+  // "Login password" only fits password logins; otherwise fall back.
+  const sudo: SudoMode =
+    form.sudo === "login-password" && form.authKind !== "password"
+      ? "no-password"
+      : form.sudo;
+  const needsSudoPassword =
+    !isRoot &&
+    sudo === "password" &&
+    !(editing?.hasSudoPassword && editing.sudo === "password") &&
+    !sudoPassword;
+  const sudoPasswordInvalid = /[\r\n]/.test(sudoPassword);
   const canSave =
     form.alias.trim() &&
     form.address.trim() &&
     form.user.trim() &&
     portValid &&
     (form.authKind !== "private-key" || form.keyPath.trim()) &&
-    !needsPassword;
+    !needsPassword &&
+    !needsSudoPassword &&
+    !sudoPasswordInvalid;
 
   const authOf = (): AuthMethod =>
     form.authKind === "private-key"
@@ -285,7 +322,10 @@ function HostForm({ editing }: { editing: Host | null }) {
       permission: form.permission,
       folder: form.folder.trim() || null,
       jump: form.jump === "none" ? null : form.jump,
+      sudo: isRoot ? "no-password" : sudo,
     };
+    if (input.sudo === "password" && sudoPassword)
+      input.sudoPassword = sudoPassword;
     if (form.authKind === "password" && password) input.password = password;
     if (form.authKind === "private-key" && passphrase)
       input.passphrase = passphrase;
@@ -496,6 +536,46 @@ function HostForm({ editing }: { editing: Host | null }) {
               onChange={(v) => set("permission", v)}
             />
           </Field>
+          {isRoot ? (
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              Logs in as root, so agents need no sudo here.
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-6 gap-3">
+              <Field
+                label="Root commands (sudo)"
+                className="col-span-6"
+                hint={`${SUDO_HINT[sudo]} Changes an agent asks to make as root always wait for your approval.`}
+              >
+                <Segmented
+                  value={sudo}
+                  options={sudoOptions(form.authKind)}
+                  onChange={(v) => set("sudo", v)}
+                />
+              </Field>
+              {sudo === "password" && (
+                <Field
+                  label="Sudo password"
+                  className="col-span-6"
+                  hint={
+                    sudoPasswordInvalid
+                      ? "A password cannot contain a line break"
+                      : "Kept in the OS keychain"
+                  }
+                >
+                  <SecretInput
+                    value={sudoPassword}
+                    onChange={setSudoPassword}
+                    placeholder={
+                      editing?.hasSudoPassword && editing.sudo === "password"
+                        ? "•••••• (unchanged)"
+                        : ""
+                    }
+                  />
+                </Field>
+              )}
+            </div>
+          )}
         </div>
         <TestResult
           test={test}

@@ -79,6 +79,8 @@ export interface ApprovalRequest {
     mode: string | null;
   } | null;
   readPath: string | null;
+  /** Runs as root through sudo. */
+  asRoot?: boolean;
 }
 
 const HISTORY = 500;

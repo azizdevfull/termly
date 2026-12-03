@@ -8,7 +8,9 @@ pub mod ssh;
 pub mod ssh_config;
 mod store;
 
-pub use host::{AuthMethod, Host, HostError, MAX_FOLDER_LEN, PermissionLevel, normalize_folder};
+pub use host::{
+    AuthMethod, Host, HostError, MAX_FOLDER_LEN, PermissionLevel, SudoMode, normalize_folder,
+};
 pub use store::{
     HostStore, ImportReport, MemorySecrets, SecretKind, SecretStore, StoreError, secret_key,
 };

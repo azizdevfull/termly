@@ -86,6 +86,11 @@ function ApprovalBody({
           <Badge variant="outline" className="ml-1 font-mono">
             {r.hostAlias}
           </Badge>
+          {r.asRoot && (
+            <Badge variant="warning" title="Runs through sudo">
+              as root
+            </Badge>
+          )}
           {queued > 0 && (
             <span className="ml-auto text-xs font-normal text-muted-foreground">
               +{queued} waiting

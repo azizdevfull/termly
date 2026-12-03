@@ -15,6 +15,20 @@ pub enum PermissionLevel {
     Auto,
 }
 
+/// How root commands (`sudo`) get their password when an AI agent asks to
+/// run something as root. The password never reaches the agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SudoMode {
+    /// Only passwordless sudo (`NOPASSWD` in sudoers) works.
+    #[default]
+    NoPassword,
+    /// The login password, for hosts that log in with one.
+    LoginPassword,
+    /// A separate sudo password kept in the secret store.
+    Password,
+}
+
 /// How Termly authenticates to a host. Holds no secret material.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -47,6 +61,9 @@ pub struct Host {
     /// Id of a saved host to connect through first (`ProxyJump`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump: Option<String>,
+    /// Where `sudo` gets its password for agents' root commands.
+    #[serde(default)]
+    pub sudo: SudoMode,
 }
 
 /// Longest folder name, in characters.
@@ -81,6 +98,8 @@ pub enum HostError {
     InvalidFolder,
     #[error("a host cannot be its own jump host")]
     SelfJump,
+    #[error("sudo can use the login password only on hosts that log in with a password")]
+    SudoWithoutLoginPassword,
 }
 
 impl Host {
@@ -115,6 +134,9 @@ impl Host {
         if self.jump.as_deref() == Some(self.id.as_str()) {
             return Err(HostError::SelfJump);
         }
+        if self.sudo == SudoMode::LoginPassword && self.auth != AuthMethod::Password {
+            return Err(HostError::SudoWithoutLoginPassword);
+        }
         Ok(())
     }
 }
@@ -135,6 +157,7 @@ mod tests {
             permission: PermissionLevel::default(),
             folder: None,
             jump: None,
+            sudo: SudoMode::default(),
         }
     }
 
@@ -201,6 +224,13 @@ mod tests {
                 },
                 HostError::EmptyUser,
             ),
+            (
+                Host {
+                    sudo: SudoMode::LoginPassword,
+                    ..host()
+                },
+                HostError::SudoWithoutLoginPassword,
+            ),
         ];
         for (h, expected) in cases {
             assert_eq!(h.validate(), Err(expected));
@@ -213,6 +243,7 @@ mod tests {
             r#"{"id":"h1","alias":"a","address":"h","port":22,"user":"u","auth":{"kind":"agent"}}"#;
         let h: Host = serde_json::from_str(json).unwrap();
         assert_eq!(h.permission, PermissionLevel::Ask);
+        assert_eq!(h.sudo, SudoMode::NoPassword);
         assert!(h.tags.is_empty());
     }
 }

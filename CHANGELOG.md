@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.8.0 — 2026-12-03
+
+### New
+
+- **Root commands for AI agents.** On servers where you log in as a regular user, agents can now run commands, read, write and upload files as root (`as_root`), and the built-in Docker and service tools use sudo too. In the host's settings, "Root commands (sudo)" tells Termly where sudo gets its password: none (NOPASSWD), your login password, or a separate sudo password kept in the OS keychain. Agents never see the password, and changes they ask to make as root always wait for your approval, marked "as root". [try:new-host]
+
 ## 0.7.1 — 2026-12-02
 
 ### New

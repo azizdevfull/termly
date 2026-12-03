@@ -33,6 +33,9 @@ pub struct ToolDef {
 
 const HOST_DOC: &str = "Host alias from list_hosts";
 const REASON_DOC: &str = "Why you need this; shown to the user when they approve";
+const AS_ROOT_DOC: &str = "Run as root through sudo when the login user is not root. Termly \
+    supplies the sudo password if the user saved one; list_hosts shows what works per host. \
+    Changes as root always need the user's approval.";
 
 fn host_only() -> Value {
     json!({
@@ -180,7 +183,8 @@ pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "run_command",
         kind: ToolKind::Mutating,
-        description: "Runs a shell command on the host as its configured user. On `ask` hosts \
+        description: "Runs a shell command on the host as its configured user, or as root with \
+            `as_root` (do not write `sudo` yourself; it cannot ask for a password). On `ask` hosts \
             the user approves (and may edit) every command; risky commands always need \
             approval; catastrophic ones are refused. Prefer the read tools for diagnosis.",
         schema: || {
@@ -190,6 +194,7 @@ pub static TOOLS: &[ToolDef] = &[
                     "host": { "type": "string", "description": HOST_DOC },
                     "command": { "type": "string", "description": "POSIX shell command" },
                     "reason": { "type": "string", "description": REASON_DOC },
+                    "as_root": { "type": "boolean", "default": false, "description": AS_ROOT_DOC },
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 300, "default": 30 }
                 },
                 "required": ["host", "command", "reason"],
@@ -211,7 +216,8 @@ pub static TOOLS: &[ToolDef] = &[
                     "path": { "type": "string", "description": "Absolute file path" },
                     "start_line": { "type": "integer", "minimum": 1, "default": 1 },
                     "lines": { "type": "integer", "minimum": 1, "maximum": MAX_READ_LINES, "default": READ_LINES },
-                    "reason": { "type": "string", "description": "Why you need it; shown if the user must approve" }
+                    "reason": { "type": "string", "description": "Why you need it; shown if the user must approve" },
+                    "as_root": { "type": "boolean", "default": false, "description": AS_ROOT_DOC }
                 },
                 "required": ["host", "path"],
                 "additionalProperties": false
@@ -230,7 +236,8 @@ pub static TOOLS: &[ToolDef] = &[
                     "host": { "type": "string", "description": HOST_DOC },
                     "path": { "type": "string", "description": "Absolute file path" },
                     "content": { "type": "string", "description": "Full new file content" },
-                    "reason": { "type": "string", "description": REASON_DOC }
+                    "reason": { "type": "string", "description": REASON_DOC },
+                    "as_root": { "type": "boolean", "default": false, "description": AS_ROOT_DOC }
                 },
                 "required": ["host", "path", "content", "reason"],
                 "additionalProperties": false
@@ -254,7 +261,8 @@ pub static TOOLS: &[ToolDef] = &[
                     "local_path": { "type": "string", "description": "File on the user's computer (absolute or ~/...)" },
                     "content_base64": { "type": "string", "description": "File content, base64" },
                     "mode": { "type": "string", "description": "Octal permissions, e.g. 0644 or 0755" },
-                    "reason": { "type": "string", "description": REASON_DOC }
+                    "reason": { "type": "string", "description": REASON_DOC },
+                    "as_root": { "type": "boolean", "default": false, "description": AS_ROOT_DOC }
                 },
                 "required": ["host", "path", "reason"],
                 "additionalProperties": false
@@ -264,8 +272,8 @@ pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         name: "restart_service",
         kind: ToolKind::Mutating,
-        description: "Restarts a systemd service (with sudo -n when the login user is not root) \
-            and shows its status afterwards.",
+        description: "Restarts a systemd service (as root, with sudo when the login user is not \
+            root) and shows its status afterwards.",
         schema: || {
             json!({
                 "type": "object",
@@ -339,6 +347,9 @@ pub struct Plan {
     pub subject: String,
     /// Needs the user even where rules or the access level would allow it.
     pub always_ask: bool,
+    /// Runs through `sudo`: the login user is not root and the call needs root.
+    /// The gateway wraps `command` after approval, so the user sees it unwrapped.
+    pub as_root: bool,
 }
 
 /// An upload as shown in the approval prompt.
@@ -372,6 +383,14 @@ impl<'a> Args<'a> {
             Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
             Some(Value::String(s)) => Ok(Some(s.as_str())),
             Some(_) => Err(format!("`{key}` must be a string")),
+        }
+    }
+
+    pub fn bool(&self, key: &str) -> Result<bool, String> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Ok(false),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(_) => Err(format!("`{key}` must be true or false")),
         }
     }
 
@@ -436,13 +455,62 @@ fn reason(args: &Args<'_>) -> Result<Option<String>, String> {
     Ok(Some(r.chars().take(500).collect()))
 }
 
-/// Prefix for commands that need root when the login user is not root.
-fn sudo(is_root: bool) -> &'static str {
-    if is_root { "" } else { "sudo -n " }
+/// Runs `command` as root through `sudo`. With `password`, stdin starts with
+/// the sudo password on its own line; it is read before anything else, so it
+/// never reaches the command, and checked once on its own, so a wrong password
+/// is not retried with the lines that follow. `-k` makes sudo read it even when
+/// an earlier call left credentials cached. Without a password only
+/// passwordless sudo works (`-n` fails instead of waiting for a prompt).
+pub fn root_command(command: &str, password: bool) -> String {
+    let q = quote(command);
+    if !password {
+        return format!("sudo -n -- sh -c {q}");
+    }
+    format!(
+        "IFS= read -r p || true; \
+         if sudo -n true 2>/dev/null; then exec sudo -n -- sh -c {q}; fi; \
+         printf '%s\\n' \"$p\" | sudo -k -S -p '' true || exit 1; \
+         {{ printf '%s\\n' \"$p\"; cat; }} | sudo -k -S -p '' -- sh -c {q}"
+    )
+}
+
+/// Explains common sudo failures, from the command's stderr.
+pub fn sudo_hint(stderr: &str, password_saved: bool) -> Option<&'static str> {
+    if stderr.contains("not in the sudoers") || stderr.contains("is not allowed to execute") {
+        Some("The login user may not use sudo for this on that server.")
+    } else if stderr.contains("incorrect password") || stderr.contains("Sorry, try again") {
+        Some(
+            "The saved sudo password was rejected. Ask the user to update it in the host's settings in Termly.",
+        )
+    } else if !password_saved && stderr.contains("a password is required") {
+        Some(
+            "sudo needs a password on that server. Ask the user to set \"Sudo for AI agents\" in the host's settings in Termly; never ask them for the password.",
+        )
+    } else {
+        None
+    }
 }
 
 /// Builds the command for a host tool. `list_hosts` is handled by the gateway.
 pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> {
+    let mut plan = plan_as_user(name, args)?;
+    let asked = matches!(
+        name,
+        "run_command" | "read_file" | "write_file" | "upload_file"
+    ) && args.bool("as_root")?;
+    let builtin = matches!(
+        name,
+        "docker_ps" | "docker_logs" | "restart_service" | "docker_restart"
+    );
+    plan.as_root = !is_root && (asked || builtin);
+    // Root on request is a bigger step than the tool itself: the user decides.
+    if plan.as_root && asked && name != "read_file" {
+        plan.always_ask = true;
+    }
+    Ok(plan)
+}
+
+fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
     let read = |command: String| Plan {
         subject: command.clone(),
         command,
@@ -453,6 +521,7 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
         write: None,
         upload: None,
         always_ask: false,
+        as_root: false,
     };
     let plan = match name {
         "system_overview" => read(
@@ -554,18 +623,17 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
                 quote(url)
             ))
         }
-        "docker_ps" => read(format!(
-            "{s}docker ps -a --format 'table {{{{.Names}}}}\\t{{{{.Image}}}}\\t{{{{.Status}}}}\\t{{{{.Ports}}}}' 2>&1; echo; \
-             {s}docker stats --no-stream --format 'table {{{{.Name}}}}\\t{{{{.CPUPerc}}}}\\t{{{{.MemUsage}}}}' 2>&1",
-            s = sudo(is_root)
-        )),
+        "docker_ps" => read(
+            "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}\\t{{.Ports}}' 2>&1; echo; \
+             docker stats --no-stream --format 'table {{.Name}}\\t{{.CPUPerc}}\\t{{.MemUsage}}' 2>&1"
+                .into(),
+        ),
         "docker_logs" => {
             let container = args.str("container")?;
             container_name(container)?;
             let lines = args.int("lines", 100, 500)?;
             read(format!(
-                "{}docker logs --tail {lines} --timestamps {} 2>&1",
-                sudo(is_root),
+                "docker logs --tail {lines} --timestamps {} 2>&1",
                 quote(container)
             ))
         }
@@ -630,8 +698,7 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
             unit_name("service", service)?;
             let q = quote(service);
             let command = format!(
-                "{s}systemctl restart -- {q} && sleep 1; systemctl status --no-pager -n 15 -- {q} 2>&1",
-                s = sudo(is_root)
+                "systemctl restart -- {q} && sleep 1; systemctl status --no-pager -n 15 -- {q} 2>&1"
             );
             Plan {
                 timeout: Duration::from_secs(90),
@@ -646,8 +713,7 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
                 timeout: Duration::from_secs(90),
                 reason: reason(args)?,
                 ..read(format!(
-                    "{s}docker restart {c} 2>&1 && {s}docker ps -a --filter name={c} 2>&1",
-                    s = sudo(is_root),
+                    "docker restart {c} 2>&1 && docker ps -a --filter name={c} 2>&1",
                     c = quote(container)
                 ))
             }
@@ -748,6 +814,7 @@ fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
         }),
         subject: path.to_owned(),
         always_ask: local,
+        as_root: false,
         stdin: Some(data),
     })
 }
@@ -854,20 +921,112 @@ mod tests {
     }
 
     #[test]
-    fn sudo_only_for_non_root() {
+    fn root_only_when_needed_and_asked() {
         let a = args(json!({ "host": "h", "service": "nginx", "reason": "r" }));
+        let p = plan("restart_service", &Args::new(&a), false).unwrap();
+        assert!(p.as_root && !p.always_ask);
+        assert!(p.command.starts_with("systemctl"), "{}", p.command);
         assert!(
-            plan("restart_service", &Args::new(&a), false)
+            !plan("restart_service", &Args::new(&a), true)
                 .unwrap()
-                .command
-                .starts_with("sudo -n ")
+                .as_root
         );
+
+        let a = args(json!({ "host": "h", "command": "id", "reason": "r" }));
+        assert!(!plan("run_command", &Args::new(&a), false).unwrap().as_root);
+        let a = args(json!({ "host": "h", "command": "id", "reason": "r", "as_root": true }));
+        let p = plan("run_command", &Args::new(&a), false).unwrap();
+        assert!(p.as_root && p.always_ask);
+        // Already root: nothing to wrap, nothing extra to ask.
+        let p = plan("run_command", &Args::new(&a), true).unwrap();
+        assert!(!p.as_root && !p.always_ask);
+        // Reading as root follows the normal rules.
+        let a = args(json!({ "host": "h", "path": "/var/log/syslog", "as_root": true }));
+        let p = plan("read_file", &Args::new(&a), false).unwrap();
+        assert!(p.as_root && !p.always_ask);
+        let a = args(json!({ "host": "h", "command": "id", "reason": "r", "as_root": "yes" }));
+        assert!(plan("run_command", &Args::new(&a), false).is_err());
+    }
+
+    /// Runs `root_command` in a real shell with a fake `sudo` on PATH.
+    #[cfg(unix)]
+    fn run_as_root(
+        command: &str,
+        password: bool,
+        stdin: &[u8],
+        nopasswd: bool,
+    ) -> std::process::Output {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let sudo = dir.path().join("sudo");
+        std::fs::write(
+            &sudo,
+            "#!/bin/sh\n\
+             s=0\n\
+             while [ $# -gt 0 ]; do case \"$1\" in -S) s=1;; -n|-k) ;; -p) shift;; --) shift; break;; *) break;; esac; shift; done\n\
+             [ \"$FAKE_NOPASSWD\" = 1 ] && exec \"$@\"\n\
+             if [ $s = 1 ]; then\n\
+               IFS= read -r got || got=\n\
+               [ \"$got\" = secret ] && exec \"$@\"\n\
+               echo 'Sorry, try again.' >&2; echo \"tried: $got\" >&2; exit 1\n\
+             fi\n\
+             echo 'sudo: a password is required' >&2; exit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!(
+            "{}:{}",
+            dir.path().display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(root_command(command, password))
+            .env("PATH", path)
+            .env("FAKE_NOPASSWD", if nopasswd { "1" } else { "0" })
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin).unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sudo_password_never_reaches_the_command() {
+        let body = b"line 1\nit's line 2\n";
+        let with_pw = [b"secret\n".as_slice(), body].concat();
+        // Needs the password, and works without one: stdin arrives intact.
+        for nopasswd in [false, true] {
+            let out = run_as_root("cat", true, &with_pw, nopasswd);
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(out.stdout, body, "nopasswd={nopasswd}");
+        }
+        // No stdin of its own: the command sees an empty one.
+        let out = run_as_root("wc -c | tr -d ' '", true, b"secret\n", false);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "0");
+        // Quotes and exit statuses survive the wrapping.
+        let out = run_as_root("printf '%s' \"it's\"; exit 44", true, b"secret\n", false);
+        assert_eq!(out.stdout, b"it's");
+        assert_eq!(out.status.code(), Some(44));
+        // A wrong password is tried once; the lines after it are not.
+        let out = run_as_root("cat", true, &[b"wrong\n".as_slice(), body].concat(), false);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
         assert!(
-            plan("restart_service", &Args::new(&a), true)
-                .unwrap()
-                .command
-                .starts_with("systemctl")
+            err.contains("Sorry, try again") && !err.contains("line"),
+            "{err}"
         );
+        // Passwordless mode.
+        let out = run_as_root("cat", false, body, true);
+        assert_eq!(out.stdout, body);
+        let out = run_as_root("cat", false, body, false);
+        assert!(!out.status.success());
+        assert!(sudo_hint(&String::from_utf8_lossy(&out.stderr), false).is_some());
     }
 
     #[test]

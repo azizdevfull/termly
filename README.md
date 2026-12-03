@@ -69,6 +69,13 @@ Blocked commands stay blocked, read-only hosts stay read-only, and allow rules
 never match chained commands (`a; b`, `$(…)`, pipes). Reading files that may
 hold secrets and uploading files from this computer always ask.
 
+**Root.** When the login user is not root, agents pass `as_root` to
+`run_command`, `read_file`, `write_file` or `upload_file`, and the Docker and
+service tools use sudo by themselves. "Root commands (sudo)" in a host's
+settings says where sudo gets its password: nowhere (NOPASSWD only), the login
+password, or a separate sudo password in the OS keychain. Termly feeds it to
+sudo on stdin; agents never see it. Changes asked for as root always ask.
+
 ## Project layout
 
 ```

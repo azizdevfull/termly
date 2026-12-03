@@ -7,8 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use termly_core::PermissionLevel;
 use termly_core::ssh::ExecOutput;
+use termly_core::{PermissionLevel, SudoMode};
 use tokio::sync::watch;
 
 use crate::policy::{Decision, Risk, UserRule, decide_with_rule, matching_rule};
@@ -46,6 +46,15 @@ pub struct HostInfo {
     pub folder: Option<String>,
     pub permission: PermissionLevel,
     pub is_root: bool,
+    /// Where `sudo` gets its password for root commands.
+    pub sudo: SudoMode,
+}
+
+impl HostInfo {
+    /// Whether root commands get a password on stdin from the app.
+    fn sudo_password(&self) -> bool {
+        self.sudo != SudoMode::NoPassword
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,6 +88,8 @@ pub struct ApprovalRequest {
     pub upload: Option<Upload>,
     /// For `read_file`: the file the agent wants to read.
     pub read_path: Option<String>,
+    /// Runs as root through sudo.
+    pub as_root: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,11 +138,15 @@ pub struct Activity {
 /// The app side: hosts, SSH, the approval UI and the audit log.
 pub trait Backend: Send + Sync + 'static {
     fn hosts(&self) -> Vec<HostInfo>;
+    /// With `sudo_password`, stdin must start with the host's sudo password
+    /// and a newline (see `tools::root_command`), and the password must not
+    /// appear in the output.
     fn exec(
         &self,
         host_id: &str,
         command: String,
         stdin: Option<Vec<u8>>,
+        sudo_password: bool,
         max_output: usize,
     ) -> impl Future<Output = Result<ExecOutput, String>> + Send;
     fn approve(&self, request: ApprovalRequest) -> impl Future<Output = Approval> + Send;
@@ -278,6 +293,14 @@ impl<B: Backend> Gateway<B> {
                     },
                     "folder": h.folder,
                     "tags": h.tags,
+                    "as_root": if h.is_root {
+                        "logs in as root"
+                    } else {
+                        match h.sudo {
+                            SudoMode::NoPassword => "passwordless sudo only",
+                            SudoMode::LoginPassword | SudoMode::Password => "sudo password saved",
+                        }
+                    },
                 })
             })
             .collect();
@@ -358,6 +381,9 @@ impl<B: Backend> Gateway<B> {
             _ if name == "read_file" => plan.subject.clone(),
             _ => plan.command.clone(),
         };
+        if plan.as_root {
+            entry.detail.insert_str(0, "(root) ");
+        }
         entry.reason.clone_from(&plan.reason);
 
         let mut killed = self.kill.subscribe();
@@ -415,7 +441,11 @@ impl<B: Backend> Gateway<B> {
                         command: Some(edited),
                     } if plan.write.is_none() && edited.trim() != plan.command.trim() => {
                         entry.edited = true;
-                        entry.detail.clone_from(&edited);
+                        entry.detail = if plan.as_root {
+                            format!("(root) {edited}")
+                        } else {
+                            edited.clone()
+                        };
                         (edited, "user")
                     }
                     Approval::Approved { .. } => (plan.command.clone(), "user"),
@@ -427,10 +457,18 @@ impl<B: Backend> Gateway<B> {
         entry.decided_by = Some(decided_by.into());
         self.backend.activity(&entry);
 
+        let (command, password) = if plan.as_root {
+            (
+                tools::root_command(&command, host.sudo_password()),
+                host.sudo_password(),
+            )
+        } else {
+            (command, false)
+        };
         let started = Instant::now();
         let exec = self
             .backend
-            .exec(&host.id, command, plan.stdin.clone(), MAX_OUTPUT);
+            .exec(&host.id, command, plan.stdin.clone(), password, MAX_OUTPUT);
         let outcome = tokio::select! {
             r = tokio::time::timeout(plan.timeout, exec) => match r {
                 Ok(r) => r,
@@ -445,6 +483,13 @@ impl<B: Backend> Gateway<B> {
                 entry.status = Status::Done;
                 entry.exit_status = out.exit_status;
                 let mut text = fence(&host.alias, &out, elapsed);
+                if plan.as_root
+                    && out.exit_status != Some(0)
+                    && let Some(hint) = tools::sudo_hint(&out.stderr, host.sudo_password())
+                {
+                    text.push_str("\nTermly: ");
+                    text.push_str(hint);
+                }
                 if let Some(up) = &plan.upload {
                     let ok = out.exit_status == Some(0)
                         && out.stdout.contains(&format!("sha256: {}", up.sha256));
@@ -493,12 +538,19 @@ impl<B: Backend> Gateway<B> {
     ) -> ApprovalRequest {
         let write = match &plan.write {
             Some((path, new)) => {
-                let read = self.backend.exec(
-                    &host.id,
-                    tools::read_file_command(path),
-                    None,
-                    MAX_OUTPUT * 4,
-                );
+                let command = tools::read_file_command(path);
+                let read = if plan.as_root {
+                    self.backend.exec(
+                        &host.id,
+                        tools::root_command(&command, host.sudo_password()),
+                        None,
+                        host.sudo_password(),
+                        MAX_OUTPUT * 4,
+                    )
+                } else {
+                    self.backend
+                        .exec(&host.id, command, None, false, MAX_OUTPUT * 4)
+                };
                 let (old, old_truncated) = match tokio::time::timeout(tools::DEFAULT_TIMEOUT, read)
                     .await
                 {
@@ -521,6 +573,7 @@ impl<B: Backend> Gateway<B> {
             agent_id: entry.agent_id.clone(),
             upload: plan.upload.clone(),
             read_path: (entry.tool == "read_file").then(|| plan.subject.clone()),
+            as_root: plan.as_root,
             host_id: host.id.clone(),
             host_alias: host.alias.clone(),
             tool: entry.tool.clone(),
@@ -550,6 +603,10 @@ pub(crate) mod tests {
         pub asked: Mutex<Vec<ApprovalRequest>>,
         pub log: Mutex<Vec<Activity>>,
         pub hang: Mutex<bool>,
+        pub not_root: Mutex<bool>,
+        pub sudo: Mutex<SudoMode>,
+        /// Commands run with the sudo password on stdin.
+        pub with_password: Mutex<Vec<String>>,
     }
 
     impl Backend for Arc<Mock> {
@@ -560,7 +617,8 @@ pub(crate) mod tests {
                 tags: vec!["prod".into()],
                 folder: Some("Production".into()),
                 permission: self.permission.lock().unwrap().unwrap_or_default(),
-                is_root: true,
+                is_root: !*self.not_root.lock().unwrap(),
+                sudo: *self.sudo.lock().unwrap(),
             }]
         }
 
@@ -569,13 +627,17 @@ pub(crate) mod tests {
             _: &str,
             command: String,
             _: Option<Vec<u8>>,
+            sudo_password: bool,
             _: usize,
         ) -> Result<ExecOutput, String> {
             self.ran.lock().unwrap().push(command.clone());
+            if sudo_password {
+                self.with_password.lock().unwrap().push(command.clone());
+            }
             if *self.hang.lock().unwrap() {
                 std::future::pending::<()>().await;
             }
-            if command.starts_with("if [ -f") {
+            if command.contains("if [ -f") {
                 return Ok(ExecOutput {
                     stdout: "old\n".into(),
                     exit_status: Some(0),
@@ -894,5 +956,84 @@ pub(crate) mod tests {
         assert!(r.text.contains("\"web\"") && r.text.contains("\"ask\""));
         assert!(r.text.contains("\"Production\""));
         assert!(!r.text.contains("id-1"));
+    }
+
+    fn not_root(mock: &Mock, sudo: SudoMode) {
+        *mock.not_root.lock().unwrap() = true;
+        *mock.sudo.lock().unwrap() = sudo;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn root_commands_are_approved_unwrapped_and_run_through_sudo() {
+        let (gw, mock) = gateway(
+            PermissionLevel::Auto,
+            Some(Approval::Approved { command: None }),
+        );
+        not_root(&mock, SudoMode::Password);
+        let r = gw
+            .call(
+                "a",
+                "run_command",
+                &args(json!({ "host": "web", "command": "id", "reason": "r", "as_root": true })),
+            )
+            .await;
+        assert!(!r.is_error, "{}", r.text);
+        // Asked even on an auto host, and shown as the agent wrote it.
+        let asked = mock.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].as_root);
+        assert_eq!(asked[0].command, "id");
+        let ran = mock.with_password.lock().unwrap();
+        assert_eq!(ran.as_slice(), [tools::root_command("id", true)]);
+        let log = mock.log.lock().unwrap();
+        assert_eq!(log.last().unwrap().detail, "(root) id");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn root_writes_read_the_old_file_as_root() {
+        let (gw, mock) = gateway(
+            PermissionLevel::Ask,
+            Some(Approval::Approved { command: None }),
+        );
+        not_root(&mock, SudoMode::NoPassword);
+        let r = gw
+            .call(
+                "a",
+                "write_file",
+                &args(
+                    json!({ "host": "web", "path": "/etc/x.conf", "content": "new\n",
+                              "reason": "r", "as_root": true }),
+                ),
+            )
+            .await;
+        assert!(!r.is_error, "{}", r.text);
+        let ran = mock.ran.lock().unwrap();
+        assert_eq!(ran.len(), 2);
+        assert!(
+            ran.iter().all(|c| c.starts_with("sudo -n -- sh -c ")),
+            "{ran:?}"
+        );
+        assert!(mock.with_password.lock().unwrap().is_empty());
+        let asked = mock.asked.lock().unwrap();
+        assert_eq!(
+            asked[0].write.as_ref().unwrap().old.as_deref(),
+            Some("old\n")
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn built_in_root_tools_use_sudo_only_for_non_root_logins() {
+        let (gw, mock) = gateway(PermissionLevel::Auto, None);
+        let a = args(json!({ "host": "web", "service": "nginx", "reason": "r" }));
+        assert!(!gw.call("a", "restart_service", &a).await.is_error);
+        not_root(&mock, SudoMode::LoginPassword);
+        assert!(!gw.call("a", "restart_service", &a).await.is_error);
+        let ran = mock.ran.lock().unwrap().clone();
+        assert!(ran[0].starts_with("systemctl restart"), "{}", ran[0]);
+        assert!(ran[1].starts_with("IFS= read -r p"), "{}", ran[1]);
+        // Built-in root tools follow the host's level; no extra prompt.
+        assert!(mock.asked.lock().unwrap().is_empty());
+        let r = gw.call("a", "list_hosts", &Map::new()).await;
+        assert!(r.text.contains("sudo password saved"), "{}", r.text);
     }
 }

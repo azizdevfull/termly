@@ -180,6 +180,7 @@ fn to_host(
         permission: PermissionLevel::default(),
         folder: None,
         jump: None,
+        sudo: crate::SudoMode::default(),
     };
     host.validate().map_err(|e| e.to_string())?;
     Ok(host)

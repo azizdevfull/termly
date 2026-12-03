@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.9.0 — 2026-12-03
+
+### New
+
+- **Keep running in the background.** Turn on "Keep running in the background" in Settings and closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approval requests arrive as system notifications while the window is hidden. Open or quit Termly from the tray icon.
+
 ## 0.8.2 — 2026-12-03
 
 ### Fixed

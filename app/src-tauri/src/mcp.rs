@@ -193,6 +193,24 @@ impl AppBackend {
         }
     }
 
+    /// Asks for an approval with a system notification while the window is in the tray.
+    fn notify_approval(&self, request: &ApprovalRequest) -> bool {
+        const MAX: usize = 120;
+        let mut command: String = request.command.chars().take(MAX).collect();
+        if request.command.chars().nth(MAX).is_some() {
+            command.push('…');
+        }
+        let root = if request.as_root { " as root" } else { "" };
+        crate::background::notify(
+            &self.app,
+            &format!("{} needs your approval", request.agent),
+            &format!(
+                "{} on {}{root}: {command}\nOpen Termly from the tray to answer.",
+                request.tool, request.host_alias
+            ),
+        )
+    }
+
     fn bring_to_front(&self) {
         if let Some(w) = self.app.get_webview_window("main") {
             let _ = w.unminimize();
@@ -275,7 +293,9 @@ impl Backend for AppBackend {
             app: self.app.clone(),
         };
         let _ = self.app.emit(EVENT_APPROVAL, &request);
-        self.bring_to_front();
+        if !crate::background::in_background(&self.app) || !self.notify_approval(&request) {
+            self.bring_to_front();
+        }
         match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Approval::Denied("cancelled".into()),

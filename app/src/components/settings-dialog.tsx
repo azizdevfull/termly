@@ -1,4 +1,6 @@
 import { Check, Minus, Plus } from "lucide-react";
+import { useEffect } from "react";
+import { toast } from "sonner";
 import { create } from "zustand";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
+import { useAppSettings } from "@/lib/app-settings";
 import {
   FONT_SIZE,
   useTerminalSettings,
@@ -39,6 +42,12 @@ const CHOICES: SchemeChoice[] = [
 export function SettingsDialog({ theme }: { theme: Theme }) {
   const open = useSettingsDialog((s) => s.open);
   const settings = useTerminalSettings();
+  const app = useAppSettings();
+  const loadApp = useAppSettings((s) => s.load);
+
+  useEffect(() => {
+    if (open) void loadApp().catch(() => {});
+  }, [open, loadApp]);
 
   return (
     <Dialog
@@ -49,7 +58,7 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Terminal appearance and behaviour. Changes apply right away.
+            Terminal appearance and app behaviour. Changes apply right away.
           </DialogDescription>
         </DialogHeader>
 
@@ -137,6 +146,21 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
               hint="Reopen the tabs and split panes you had open last time."
             />
           </section>
+
+          {app.settings && (
+            <section className="space-y-1 border-t pt-4">
+              <Toggle
+                checked={app.settings.runInBackground}
+                onChange={(runInBackground) => {
+                  app
+                    .set({ runInBackground })
+                    .catch((e: unknown) => toast.error(String(e)));
+                }}
+                label="Keep running in the background"
+                hint="Closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approvals arrive as notifications. Quit from the tray icon."
+              />
+            </section>
+          )}
         </div>
       </DialogContent>
     </Dialog>

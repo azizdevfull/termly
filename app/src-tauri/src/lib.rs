@@ -1,3 +1,4 @@
+mod background;
 mod hosts;
 mod mcp;
 mod secrets;
@@ -28,6 +29,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(background::on_window_event)
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let home = app.path().home_dir().ok();
@@ -44,6 +47,8 @@ pub fn run() {
             });
             app.manage(mcp::McpState::new(app.handle(), &data)?);
             mcp::McpState::spawn_background(app.handle().clone());
+            app.manage(background::Background::load(data.join("settings.json")));
+            background::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -67,7 +72,22 @@ pub fn run() {
             mcp::mcp_rules_set,
             mcp::mcp_approval_respond,
             mcp::mcp_activity,
+            background::app_settings_get,
+            background::app_settings_set,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start Termly");
+        .build(tauri::generate_context!())
+        .expect("failed to start Termly")
+        .run(|app, event| {
+            // macOS: clicking the Dock icon brings back a window hidden to the tray.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                background::show_main(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

@@ -16,6 +16,7 @@ pub struct AppState {
     pub secrets: Box<dyn SecretStore>,
     pub home: Option<PathBuf>,
     pub known_hosts: Arc<KnownHosts>,
+    pub unlock: crate::unlock::Unlock,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -326,23 +327,32 @@ pub fn connect_request(
             via = Some(Box::new(req));
         }
     }
-    let stored = |kind| id.and_then(|id| state.secrets.get(&secret_key(id, kind)));
+    let (address, port, user) = target;
+    let stored = |typed: Option<String>, kind| -> CmdResult<Option<String>> {
+        if let Some(typed) = typed.filter(|p| !p.is_empty()) {
+            return Ok(Some(typed));
+        }
+        let Some(key) = id.map(|id| secret_key(id, kind)) else {
+            return Ok(None);
+        };
+        if !state.secrets.has(&key) {
+            return Ok(None);
+        }
+        state
+            .unlock
+            .ensure(&format!("use the saved password for {user}@{address}"))?;
+        Ok(state.secrets.get(&key))
+    };
     let credentials = match expand_key_path(auth, state.home.as_deref()) {
         AuthMethod::Password => Credentials::Password(
-            typed_password
-                .filter(|p| !p.is_empty())
-                .or_else(|| stored(SecretKind::Password))
-                .ok_or("Enter the password first")?,
+            stored(typed_password, SecretKind::Password)?.ok_or("Enter the password first")?,
         ),
         AuthMethod::PrivateKey { path } => Credentials::Key {
             path,
-            passphrase: typed_passphrase
-                .filter(|p| !p.is_empty())
-                .or_else(|| stored(SecretKind::Passphrase)),
+            passphrase: stored(typed_passphrase, SecretKind::Passphrase)?,
         },
         AuthMethod::Agent => Credentials::AgentOrDefaultKeys,
     };
-    let (address, port, user) = target;
     Ok(ConnectRequest {
         address: address.trim().to_owned(),
         port,

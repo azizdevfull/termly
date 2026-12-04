@@ -4,6 +4,8 @@ import { create } from "zustand";
 export interface AppSettings {
   /** Closing the window keeps Termly running in the tray. */
   runInBackground: boolean;
+  /** Touch ID / Windows Hello before a saved password is used. */
+  requireUnlock: boolean;
 }
 
 interface AppSettingsStore {
@@ -29,3 +31,10 @@ export const useAppSettings = create<AppSettingsStore>((set, get) => ({
     set({ settings });
   },
 }));
+
+/** What the OS calls its "confirm it's you" prompt; null where Termly has none. */
+export const UNLOCK_METHOD: string | null = /Mac/.test(navigator.userAgent)
+  ? "Touch ID"
+  : /Windows/.test(navigator.userAgent)
+    ? "Windows Hello"
+    : null;

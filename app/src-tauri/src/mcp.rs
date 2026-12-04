@@ -101,9 +101,15 @@ impl AppBackend {
             SudoMode::LoginPassword => SecretKind::Password,
             SudoMode::Password => SecretKind::SudoPassword,
         };
-        let password = state.secrets.get(&secret_key(host_id, kind)).ok_or(
-            "no sudo password is saved for this host; ask the user to set it in the host's settings in Termly",
-        )?;
+        let key = secret_key(host_id, kind);
+        let missing = "no sudo password is saved for this host; ask the user to set it in the host's settings in Termly";
+        if !state.secrets.has(&key) {
+            return Err(missing.into());
+        }
+        state
+            .unlock
+            .ensure(&format!("use the sudo password for {}", host.alias))?;
+        let password = state.secrets.get(&key).ok_or(missing)?;
         if password.contains(['\n', '\r']) {
             return Err("the saved sudo password contains a line break".into());
         }
@@ -296,11 +302,19 @@ impl Backend for AppBackend {
         if !crate::background::in_background(&self.app) || !self.notify_approval(&request) {
             self.bring_to_front();
         }
-        match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
+        let telegram = self.app.try_state::<crate::telegram::Telegram>();
+        if let Some(telegram) = &telegram {
+            telegram.ask(&request).await;
+        }
+        let answer = match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => Approval::Denied("cancelled".into()),
             Err(_) => Approval::Denied("timed out waiting for the user".into()),
+        };
+        if let Some(telegram) = &telegram {
+            telegram.finish(&request.id, &answer).await;
         }
+        answer
     }
 
     fn activity(&self, entry: &Activity) {
@@ -647,9 +661,6 @@ pub fn mcp_approval_respond(
     approved: bool,
     command: Option<String>,
 ) -> Result<(), String> {
-    let (_, tx) = lock(&state.gateway.backend().pending)
-        .remove(&id)
-        .ok_or("this request is no longer waiting")?;
     let answer = if approved {
         Approval::Approved {
             command: command.filter(|c| !c.trim().is_empty()),
@@ -657,6 +668,18 @@ pub fn mcp_approval_respond(
     } else {
         Approval::Denied("denied by the user".into())
     };
+    answer_approval(&state, &id, answer)
+}
+
+/// Answers a waiting approval from outside the app window (Telegram).
+pub fn respond(app: &AppHandle, id: &str, answer: Approval) -> Result<(), String> {
+    answer_approval(&app.state::<McpState>(), id, answer)
+}
+
+fn answer_approval(state: &McpState, id: &str, answer: Approval) -> Result<(), String> {
+    let (_, tx) = lock(&state.gateway.backend().pending)
+        .remove(id)
+        .ok_or("this request is no longer waiting")?;
     tx.send(answer)
         .map_err(|_| "this request is no longer waiting".to_owned())
 }

@@ -76,6 +76,16 @@ settings says where sudo gets its password: nowhere (NOPASSWD only), the login
 password, or a separate sudo password in the OS keychain. Termly feeds it to
 sudo on stdin; agents never see it. Changes asked for as root always ask.
 
+**Approve from your phone.** In Settings, connect a Telegram bot you create
+with @BotFather and link your chat with a one-time code. Approval requests then
+also arrive in that chat with Approve and Deny buttons; only the linked chat is
+obeyed, and the bot token stays in the OS keychain. The request text passes
+through Telegram's servers.
+
+**Touch ID / Windows Hello.** "Require Touch ID (Windows Hello) for saved
+passwords" in Settings asks you to confirm before Termly uses a saved password,
+key passphrase or sudo password; one confirmation lasts 15 minutes.
+
 ## Project layout
 
 ```

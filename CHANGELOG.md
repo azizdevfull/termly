@@ -8,6 +8,13 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.10.0 — 2026-12-04
+
+### New
+
+- **Approve from your phone.** Connect your own Telegram bot in Settings (create one with @BotFather, paste its token, then send the one-time code to it). Approval requests then also arrive in Telegram with Approve and Deny buttons, so you can let an agent continue while you are away from the computer. Only your linked chat is obeyed, the bot token stays in the OS keychain, and the message shows when a request was answered or timed out. The request text passes through Telegram's servers. [try:settings]
+- **Touch ID / Windows Hello for saved passwords.** Turn on "Require Touch ID (Windows Hello) for saved passwords" in Settings and Termly asks you to confirm before it uses a saved password, key passphrase or sudo password, for your terminals and for AI agents alike. One confirmation lasts 15 minutes. [try:settings]
+
 ## 0.9.2 — 2026-12-04
 
 ### Fixed

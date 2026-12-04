@@ -1,50 +1,21 @@
 //! Keeps Termly, and with it the agent gateway, running in the tray when its
 //! window is closed.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
+
+use crate::settings::Settings;
 
 const TRAY_ID: &str = "main";
 const MENU_OPEN: &str = "open";
 const MENU_QUIT: &str = "quit";
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AppSettings {
-    /// Closing the window hides it to the tray instead of quitting.
-    pub run_in_background: bool,
-}
-
-pub struct Background {
-    path: PathBuf,
-    settings: std::sync::Mutex<AppSettings>,
-    /// The "still running" notice is shown once per run.
-    hint_shown: AtomicBool,
-}
-
-impl Background {
-    pub fn load(path: PathBuf) -> Self {
-        let settings = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self {
-            path,
-            settings: std::sync::Mutex::new(settings),
-            hint_shown: AtomicBool::new(false),
-        }
-    }
-
-    fn get(&self) -> AppSettings {
-        *self.settings.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
+/// The "still running" notice is shown once per run.
+static HINT_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -69,7 +40,7 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) -> bool {
         .is_ok()
 }
 
-fn add_tray(app: &AppHandle) -> tauri::Result<()> {
+pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
@@ -109,7 +80,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
 
 /// Puts the tray icon in place when the setting is on.
 pub fn setup(app: &AppHandle) {
-    if app.state::<Background>().get().run_in_background
+    if app.state::<Settings>().get().run_in_background
         && let Err(e) = add_tray(app)
     {
         eprintln!("termly: could not add the tray icon: {e}");
@@ -123,16 +94,15 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let app = window.app_handle();
-    let state = app.state::<Background>();
     if window.label() != "main"
-        || !state.get().run_in_background
+        || !app.state::<Settings>().get().run_in_background
         || app.tray_by_id(TRAY_ID).is_none()
     {
         return;
     }
     api.prevent_close();
     let _ = window.hide();
-    if !state.hint_shown.swap(true, Ordering::Relaxed) {
+    if !HINT_SHOWN.swap(true, Ordering::Relaxed) {
         notify(
             app,
             "Termly is still running",
@@ -141,25 +111,6 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-#[tauri::command]
-pub fn app_settings_get(state: State<'_, Background>) -> AppSettings {
-    state.get()
-}
-
-#[tauri::command]
-pub fn app_settings_set(
-    app: AppHandle,
-    state: State<'_, Background>,
-    settings: AppSettings,
-) -> Result<AppSettings, String> {
-    if settings.run_in_background {
-        add_tray(&app).map_err(|e| format!("the system tray is not available: {e}"))?;
-    }
-    let json = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
-    std::fs::write(&state.path, json).map_err(|e| format!("could not save settings: {e}"))?;
-    *state.settings.lock().unwrap_or_else(|e| e.into_inner()) = settings;
-    if !settings.run_in_background {
-        app.remove_tray_by_id(TRAY_ID);
-    }
-    Ok(settings)
+pub fn remove_tray(app: &AppHandle) {
+    app.remove_tray_by_id(TRAY_ID);
 }

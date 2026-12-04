@@ -3,6 +3,9 @@ mod hosts;
 mod mcp;
 mod secrets;
 mod sessions;
+mod settings;
+mod telegram;
+mod unlock;
 mod wsl;
 
 use std::sync::Arc;
@@ -17,6 +20,8 @@ pub fn run_mcp_bridge() -> i32 {
 }
 
 pub fn run() {
+    // reqwest is built without a TLS provider of its own; the updater uses ring too.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         // First, so a second launch only brings the running window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -38,6 +43,9 @@ pub fn run() {
                 user_file: home.as_ref().map(|h| h.join(".ssh").join("known_hosts")),
                 termly_file: data.join("known_hosts"),
             });
+            let app_settings = settings::Settings::load(data.join("settings.json"));
+            let require_unlock = app_settings.get().require_unlock;
+            app.manage(app_settings);
             app.manage(sessions::Sessions::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
@@ -46,11 +54,13 @@ pub fn run() {
                 )),
                 home,
                 known_hosts,
+                unlock: unlock::Unlock::new(require_unlock),
             });
             app.manage(mcp::McpState::new(app.handle(), &data)?);
             mcp::McpState::spawn_background(app.handle().clone());
-            app.manage(background::Background::load(data.join("settings.json")));
             background::setup(app.handle());
+            app.manage(telegram::Telegram::load(data.join("telegram.json"))?);
+            telegram::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -74,8 +84,12 @@ pub fn run() {
             mcp::mcp_rules_set,
             mcp::mcp_approval_respond,
             mcp::mcp_activity,
-            background::app_settings_get,
-            background::app_settings_set,
+            settings::app_settings_get,
+            settings::app_settings_set,
+            telegram::telegram_status,
+            telegram::telegram_connect,
+            telegram::telegram_disconnect,
+            telegram::telegram_test,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Termly")

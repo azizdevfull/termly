@@ -2,6 +2,7 @@ import { Check, Minus, Plus } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
+import { TelegramSettings } from "@/components/telegram-settings";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
-import { useAppSettings } from "@/lib/app-settings";
+import { UNLOCK_METHOD, useAppSettings } from "@/lib/app-settings";
 import {
   FONT_SIZE,
   useTerminalSettings,
@@ -159,8 +160,22 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
                 label="Keep running in the background"
                 hint="Closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approvals arrive as notifications. Quit from the tray icon."
               />
+              {UNLOCK_METHOD && (
+                <Toggle
+                  checked={app.settings.requireUnlock}
+                  onChange={(requireUnlock) => {
+                    app
+                      .set({ requireUnlock })
+                      .catch((e: unknown) => toast.error(String(e)));
+                  }}
+                  label={`Require ${UNLOCK_METHOD} for saved passwords`}
+                  hint={`Before Termly uses a saved password, key passphrase or sudo password, ${UNLOCK_METHOD} confirms it is you. One confirmation lasts 15 minutes.`}
+                />
+              )}
             </section>
           )}
+
+          <TelegramSettings />
         </div>
       </DialogContent>
     </Dialog>

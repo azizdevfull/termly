@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { create } from "zustand";
 import { openSettings } from "@/components/settings-dialog";
+import { NO_AUTOCORRECT } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
@@ -244,6 +245,7 @@ function Palette({
         <Search className="size-4 text-muted-foreground" />
         <input
           autoFocus
+          {...NO_AUTOCORRECT}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

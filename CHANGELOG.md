@@ -8,6 +8,14 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.9.1 — 2026-12-04
+
+### Fixed
+
+- macOS: Termly no longer asks for your Mac password when it starts. It used to read the Keychain just to show which hosts have a saved password; now it reads a password only when it connects.
+- macOS: the app is now signed with the same Termly certificate in every release, so once you choose "Always Allow" for its Keychain prompt, updates stop asking again. The first launch of 0.9.1 asks one last time.
+- macOS: text fields no longer autocorrect or capitalize what you type ("root" stays "root").
+
 ## 0.9.0 — 2026-12-03
 
 ### New

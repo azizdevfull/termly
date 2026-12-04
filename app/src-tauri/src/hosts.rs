@@ -60,7 +60,7 @@ pub struct HostInput {
 }
 
 fn view(state: &AppState, host: Host) -> HostView {
-    let has = |kind| state.secrets.get(&secret_key(&host.id, kind)).is_some();
+    let has = |kind| state.secrets.has(&secret_key(&host.id, kind));
     HostView {
         has_password: has(SecretKind::Password),
         has_passphrase: has(SecretKind::Passphrase),

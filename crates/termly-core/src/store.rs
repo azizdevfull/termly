@@ -180,6 +180,10 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
     /// `None` deletes the secret.
     fn set(&self, key: &str, value: Option<&str>) -> std::result::Result<(), String>;
+    /// Whether a secret is saved, without reading it where the store allows.
+    fn has(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
 }
 
 /// Keychain key for a host secret, e.g. `host:<id>:password`.

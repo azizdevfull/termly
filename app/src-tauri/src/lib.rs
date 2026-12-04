@@ -41,7 +41,9 @@ pub fn run() {
             app.manage(sessions::Sessions::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
-                secrets: Box::new(secrets::KeychainSecrets),
+                secrets: Box::new(secrets::KeychainSecrets::open(
+                    data.join("secrets-index.json"),
+                )),
                 home,
                 known_hosts,
             });

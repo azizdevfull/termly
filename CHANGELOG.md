@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.9.2 — 2026-12-04
+
+### Fixed
+
+- Long dialogs now scroll. Settings was cut off at the bottom, which hid "Keep running in the background"; "Connect an agent" and "Snippets" had the same problem on smaller windows. [try:settings]
+
 ## 0.9.1 — 2026-12-04
 
 ### Fixed

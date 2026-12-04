@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.10.1 — 2026-12-04
+
+### Fixed
+
+- macOS: the menu bar icon is now a plain monochrome "t." like other menu bar icons, and follows light and dark mode, instead of the full-color app icon.
+
 ## 0.10.0 — 2026-12-04
 
 ### New

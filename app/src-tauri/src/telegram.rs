@@ -407,11 +407,11 @@ impl Telegram {
                 "/off" => Some(false),
                 _ => None,
             };
-            if let Some(enabled) = change {
-                if let Err(e) = self.set_enabled(app, enabled) {
-                    let _ = self.send(message.chat.id, &escape(&e), None).await;
-                    return;
-                }
+            if let Some(enabled) = change
+                && let Err(e) = self.set_enabled(app, enabled)
+            {
+                let _ = self.send(message.chat.id, &escape(&e), None).await;
+                return;
             }
             let enabled = self.enabled();
             let _ = self

@@ -28,6 +28,8 @@ const MAX_WRONG_CODES: u32 = 5;
 const MAX_COMMAND_CHARS: usize = 2500;
 const APPROVE: &str = "y:";
 const DENY: &str = "n:";
+const TURN_ON: &str = "t:on";
+const TURN_OFF: &str = "t:off";
 
 pub const EVENT_STATUS: &str = "telegram://status";
 
@@ -40,6 +42,9 @@ struct Config {
     chat_id: Option<i64>,
     /// Who linked it, for display.
     user: Option<String>,
+    /// Approval requests are not sent to Telegram while true. Termly itself
+    /// still asks in its window.
+    paused: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -48,6 +53,8 @@ pub struct TelegramStatus {
     bot: Option<String>,
     user: Option<String>,
     linked: bool,
+    /// Approval requests are sent to the linked chat.
+    enabled: bool,
     /// While not linked: the code to send to the bot.
     pairing_code: Option<String>,
 }
@@ -178,6 +185,34 @@ fn request_text(request: &ApprovalRequest) -> String {
     text
 }
 
+fn switch_text(enabled: bool) -> &'static str {
+    if enabled {
+        "🔔 Approval requests are <b>sent here</b>.\nTermly still asks in its window too.\n\n/off stops them, /on brings them back."
+    } else {
+        "🔕 Approval requests are <b>not sent here</b>.\nTermly still asks in its window.\n\n/on brings them back, /off stops them."
+    }
+}
+
+fn switch_buttons(enabled: bool) -> Value {
+    if enabled {
+        json!([[{ "text": "🔕 Turn off", "callback_data": TURN_OFF }]])
+    } else {
+        json!([[{ "text": "🔔 Turn on", "callback_data": TURN_ON }]])
+    }
+}
+
+/// Lists /on, /off and /status in the bot's menu. Best effort.
+async fn set_commands(telegram: &Telegram, token: &str) {
+    let body = json!({ "commands": [
+        { "command": "on", "description": "Send approval requests here" },
+        { "command": "off", "description": "Stop sending approval requests here" },
+        { "command": "status", "description": "Show whether requests are sent here" },
+    ]});
+    if let Err(e) = telegram.call::<Value>(token, "setMyCommands", body).await {
+        eprintln!("termly: could not set the Telegram bot's commands: {e}");
+    }
+}
+
 fn outcome_text(answer: &Approval) -> String {
     match answer {
         Approval::Approved { command: None } => "✅ <b>Approved</b>".into(),
@@ -241,6 +276,7 @@ impl Telegram {
             bot: config.bot,
             user: config.user,
             linked,
+            enabled: !config.paused,
             pairing_code,
         }
     }
@@ -303,12 +339,31 @@ impl Telegram {
         }
     }
 
-    /// Sends an approval request to the linked chat. False when not linked
-    /// or Telegram could not be reached.
+    /// Turns sending approval requests to Telegram on or off.
+    fn set_enabled(&self, app: &AppHandle, enabled: bool) -> Result<(), String> {
+        let mut config = lock(&self.config).clone();
+        if config.paused != enabled {
+            return Ok(());
+        }
+        config.paused = !enabled;
+        self.save(config)?;
+        let _ = app.emit(EVENT_STATUS, self.status());
+        Ok(())
+    }
+
+    fn enabled(&self) -> bool {
+        !lock(&self.config).paused
+    }
+
+    /// Sends an approval request to the linked chat. False when not linked,
+    /// turned off, or Telegram could not be reached.
     pub async fn ask(&self, request: &ApprovalRequest) -> bool {
         let Some(chat_id) = self.linked_chat() else {
             return false;
         };
+        if !self.enabled() {
+            return false;
+        }
         let text = request_text(request);
         let buttons = json!([[
             { "text": "✅ Approve", "callback_data": format!("{APPROVE}{}", request.id) },
@@ -346,11 +401,24 @@ impl Telegram {
             return;
         }
         if self.linked_chat() == Some(message.chat.id) {
+            let command = text.trim().split(['@', ' ']).next().unwrap_or_default();
+            let change = match command {
+                "/on" => Some(true),
+                "/off" => Some(false),
+                _ => None,
+            };
+            if let Some(enabled) = change {
+                if let Err(e) = self.set_enabled(app, enabled) {
+                    let _ = self.send(message.chat.id, &escape(&e), None).await;
+                    return;
+                }
+            }
+            let enabled = self.enabled();
             let _ = self
                 .send(
                     message.chat.id,
-                    "Termly sends approval requests here. Answer them with the buttons.",
-                    None,
+                    switch_text(enabled),
+                    Some(switch_buttons(enabled)),
                 )
                 .await;
             return;
@@ -401,6 +469,30 @@ impl Telegram {
             query.from.id == chat && query.message.as_ref().is_some_and(|m| m.chat.id == chat)
         });
         let data = query.data.as_deref().unwrap_or_default();
+        if from_linked && (data == TURN_ON || data == TURN_OFF) {
+            let enabled = data == TURN_ON;
+            let notice = match self.set_enabled(app, enabled) {
+                Ok(()) if enabled => "Turned on",
+                Ok(()) => "Turned off",
+                Err(_) => "Could not save the setting.",
+            };
+            if let (Some(chat), Some(message)) = (chat_id, &query.message) {
+                let now = self.enabled();
+                let body = json!({
+                    "chat_id": chat,
+                    "message_id": message.message_id,
+                    "text": switch_text(now),
+                    "parse_mode": "HTML",
+                    "reply_markup": { "inline_keyboard": switch_buttons(now) },
+                });
+                let _ = self.call::<Value>(&token, "editMessageText", body).await;
+            }
+            let body = json!({ "callback_query_id": query.id, "text": notice });
+            let _ = self
+                .call::<Value>(&token, "answerCallbackQuery", body)
+                .await;
+            return;
+        }
         let parsed = data
             .strip_prefix(APPROVE)
             .map(|id| (id, true))
@@ -443,6 +535,9 @@ impl Telegram {
 
 async fn poll(app: AppHandle) {
     let telegram = app.state::<Telegram>();
+    if let Some(token) = telegram.token() {
+        set_commands(&telegram, &token).await;
+    }
     let mut offset = 0_i64;
     let mut backoff = Duration::from_secs(1);
     while let Some(token) = telegram.token() {
@@ -546,6 +641,13 @@ pub fn telegram_disconnect(app: AppHandle) -> Result<TelegramStatus, String> {
 }
 
 #[tauri::command]
+pub fn telegram_set_enabled(app: AppHandle, enabled: bool) -> Result<TelegramStatus, String> {
+    let telegram = app.state::<Telegram>();
+    telegram.set_enabled(&app, enabled)?;
+    Ok(telegram.status())
+}
+
+#[tauri::command]
 pub async fn telegram_test(state: State<'_, Telegram>) -> Result<(), String> {
     let chat_id = state.linked_chat().ok_or("no chat is linked yet")?;
     state
@@ -585,6 +687,12 @@ mod tests {
             assert_eq!(code.len(), 6);
             assert!(code.bytes().all(|b| b.is_ascii_digit()));
         }
+    }
+
+    #[test]
+    fn old_settings_keep_requests_on() {
+        let config: Config = serde_json::from_str(r#"{"bot":"b","chatId":1}"#).unwrap();
+        assert!(!config.paused);
     }
 
     #[test]

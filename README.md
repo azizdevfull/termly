@@ -80,7 +80,9 @@ sudo on stdin; agents never see it. Changes asked for as root always ask.
 with @BotFather and link your chat with a one-time code. Approval requests then
 also arrive in that chat with Approve and Deny buttons; only the linked chat is
 obeyed, and the bot token stays in the OS keychain. The request text passes
-through Telegram's servers.
+through Telegram's servers. To pause them, turn off "Send approval requests to
+Telegram" in Settings or send `/off` to the bot (`/on` brings them back);
+Termly keeps asking in its own window either way.
 
 **Touch ID / Windows Hello.** "Require Touch ID (Windows Hello) for saved
 passwords" in Settings asks you to confirm before Termly uses a saved password,

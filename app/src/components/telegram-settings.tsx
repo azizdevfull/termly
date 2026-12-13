@@ -3,6 +3,7 @@ import { Check, Copy, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Toggle } from "@/components/ui/toggle";
 import { useTelegram } from "@/lib/telegram";
 
 /** Settings section: approve agents' requests from the phone. */
@@ -28,7 +29,7 @@ export function TelegramSettings() {
       ) : !status.linked ? (
         <Pairing bot={status.bot} code={status.pairingCode} />
       ) : (
-        <Linked bot={status.bot} user={status.user} />
+        <Linked bot={status.bot} user={status.user} enabled={status.enabled} />
       )}
     </section>
   );
@@ -117,8 +118,47 @@ function Pairing({ bot, code }: { bot: string; code: string | null }) {
   );
 }
 
-function Linked({ bot, user }: { bot: string; user: string | null }) {
-  const { disconnect, test } = useTelegram();
+function Linked({
+  bot,
+  user,
+  enabled,
+}: {
+  bot: string;
+  user: string | null;
+  enabled: boolean;
+}) {
+  const { disconnect, test, setEnabled } = useTelegram();
+  return (
+    <div className="space-y-1">
+      <Toggle
+        checked={enabled}
+        onChange={(on) =>
+          void setEnabled(on).catch((err: unknown) => toast.error(String(err)))
+        }
+        label="Send approval requests to Telegram"
+        hint={`Termly always asks in its window too. You can also send /on or /off to @${bot}.`}
+      />
+      <LinkedActions
+        bot={bot}
+        user={user}
+        disconnect={disconnect}
+        test={test}
+      />
+    </div>
+  );
+}
+
+function LinkedActions({
+  bot,
+  user,
+  disconnect,
+  test,
+}: {
+  bot: string;
+  user: string | null;
+  disconnect: () => Promise<void>;
+  test: () => Promise<void>;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-2 px-1">
       <span className="flex-1 text-xs">

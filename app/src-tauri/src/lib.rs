@@ -89,6 +89,7 @@ pub fn run() {
             telegram::telegram_status,
             telegram::telegram_connect,
             telegram::telegram_disconnect,
+            telegram::telegram_set_enabled,
             telegram::telegram_test,
         ])
         .build(tauri::generate_context!())

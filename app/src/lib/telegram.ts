@@ -8,6 +8,8 @@ export interface TelegramStatus {
   /** Who linked their chat. */
   user: string | null;
   linked: boolean;
+  /** Approval requests are sent to the linked chat. Termly asks in its window either way. */
+  enabled: boolean;
   /** While not linked: the code to send to the bot. */
   pairingCode: string | null;
 }
@@ -19,6 +21,7 @@ interface TelegramStore {
   connect: (token: string) => Promise<void>;
   disconnect: () => Promise<void>;
   test: () => Promise<void>;
+  setEnabled: (enabled: boolean) => Promise<void>;
 }
 
 export const useTelegram = create<TelegramStore>((set, get) => ({
@@ -56,5 +59,11 @@ export const useTelegram = create<TelegramStore>((set, get) => ({
 
   test: async () => {
     await invoke("telegram_test");
+  },
+
+  setEnabled: async (enabled) => {
+    set({
+      status: await invoke<TelegramStatus>("telegram_set_enabled", { enabled }),
+    });
   },
 }));

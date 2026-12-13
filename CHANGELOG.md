@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.11.0 — 2026-12-13
+
+### New
+
+- Turn Telegram approvals on and off: use the "Send approval requests to Telegram" switch in Settings, or send `/off` and `/on` to your bot (`/status` shows which). Termly still asks in its own window either way.
+
 ## 0.10.1 — 2026-12-04
 
 ### Fixed

@@ -91,6 +91,7 @@ pub fn run() {
             telegram::telegram_disconnect,
             telegram::telegram_set_enabled,
             telegram::telegram_test,
+            telegram::telegram_set_notify,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Termly")

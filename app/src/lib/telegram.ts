@@ -2,6 +2,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
 
+/** Which commands that ran without asking get a message. */
+export type TelegramNotify = "off" | "failures" | "all";
+
 export interface TelegramStatus {
   /** The bot's @username once a token is connected. */
   bot: string | null;
@@ -12,6 +15,7 @@ export interface TelegramStatus {
   enabled: boolean;
   /** While not linked: the code to send to the bot. */
   pairingCode: string | null;
+  notify: TelegramNotify;
 }
 
 interface TelegramStore {
@@ -22,6 +26,7 @@ interface TelegramStore {
   disconnect: () => Promise<void>;
   test: () => Promise<void>;
   setEnabled: (enabled: boolean) => Promise<void>;
+  setNotify: (notify: TelegramNotify) => Promise<void>;
 }
 
 export const useTelegram = create<TelegramStore>((set, get) => ({
@@ -64,6 +69,12 @@ export const useTelegram = create<TelegramStore>((set, get) => ({
   setEnabled: async (enabled) => {
     set({
       status: await invoke<TelegramStatus>("telegram_set_enabled", { enabled }),
+    });
+  },
+
+  setNotify: async (notify) => {
+    set({
+      status: await invoke<TelegramStatus>("telegram_set_notify", { notify }),
     });
   },
 }));

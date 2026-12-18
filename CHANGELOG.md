@@ -8,6 +8,15 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.12.0 — 2026-12-18
+
+### New
+
+- **Command results in Telegram.** Once an approved command ends, its approval message shows the exit status, how long it took and the output, with a Details button for the rest. [try:settings]
+- **More from the Telegram bot.** `/history` lists recent commands with their results (tap a number for the full output), `/failed` shows failures and denials, `/find nginx` searches the history, `/pending` brings waiting approvals back to the bottom of the chat, `/stats` counts the last 24 hours, `/hosts` lists hosts and their access, and `/status` now also shows agent access and agents. `/help` lists everything.
+- **Hear about commands that ran without asking.** Choose Off, Failures or All in Settings or with `/notify` in the bot. Failures (the default) covers failed, denied and non-zero exits.
+- **Kill switch from the phone.** `/stop` turns agent access off after a confirmation. It can only turn access off; turn it on again in Termly.
+
 ## 0.11.0 — 2026-12-13
 
 ### New

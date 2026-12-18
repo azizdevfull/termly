@@ -3,8 +3,15 @@ import { Check, Copy, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Segmented } from "@/components/ui/segmented";
 import { Toggle } from "@/components/ui/toggle";
-import { useTelegram } from "@/lib/telegram";
+import { type TelegramNotify, useTelegram } from "@/lib/telegram";
+
+const NOTIFY_OPTIONS: { value: TelegramNotify; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "failures", label: "Failures" },
+  { value: "all", label: "All" },
+];
 
 /** Settings section: approve agents' requests from the phone. */
 export function TelegramSettings() {
@@ -21,7 +28,10 @@ export function TelegramSettings() {
         </span>
         <span className="block text-xs text-muted-foreground">
           Approval requests also go to your own Telegram bot, with Approve and
-          Deny buttons. The command text passes through Telegram&apos;s servers.
+          Deny buttons, and each approved command&apos;s result follows. Send
+          /help to the bot for history, failures, daily numbers and the kill
+          switch. Commands and their output pass through Telegram&apos;s
+          servers.
         </span>
       </div>
       {!status.bot ? (
@@ -29,7 +39,14 @@ export function TelegramSettings() {
       ) : !status.linked ? (
         <Pairing bot={status.bot} code={status.pairingCode} />
       ) : (
-        <Linked bot={status.bot} user={status.user} enabled={status.enabled} />
+        <>
+          <Linked
+            bot={status.bot}
+            user={status.user}
+            enabled={status.enabled}
+          />
+          <NotifyMode value={status.notify} />
+        </>
       )}
     </section>
   );
@@ -143,6 +160,26 @@ function Linked({
         user={user}
         disconnect={disconnect}
         test={test}
+      />
+    </div>
+  );
+}
+
+function NotifyMode({ value }: { value: TelegramNotify }) {
+  const setNotify = useTelegram((s) => s.setNotify);
+  return (
+    <div className="space-y-1.5 px-1">
+      <span className="block text-xs text-muted-foreground">
+        Also message me about commands that ran without asking:
+      </span>
+      <Segmented
+        value={value}
+        options={NOTIFY_OPTIONS}
+        onChange={(notify) =>
+          void setNotify(notify).catch((err: unknown) =>
+            toast.error(String(err)),
+          )
+        }
       />
     </div>
   );

@@ -1,10 +1,19 @@
 //! Approvals on the phone: a Telegram bot the user creates sends each
 //! approval request to their own chat, with Approve and Deny buttons.
 //!
+//! Once a request is approved, the same message shows how the command
+//! ended and its output. The linked chat can also ask the bot for recent
+//! history, failures, numbers for the day, hosts and waiting approvals,
+//! get a message when an agent runs something without asking, and press
+//! the kill switch. Agent access can be turned off from Telegram, never on.
+//!
 //! The bot token lives in the OS keychain. Only the chat that sent the
-//! one-time pairing code is linked, and only its buttons are obeyed.
+//! one-time pairing code is linked, and only its messages and buttons are
+//! obeyed.
 
-use std::collections::HashMap;
+mod report;
+
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -14,9 +23,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
-use termly_mcp::{Approval, ApprovalRequest};
+use termly_core::PermissionLevel;
+use termly_mcp::{Activity, Approval, ApprovalRequest};
 
 use crate::hosts::AppState;
+use report::Entry;
 
 const TOKEN_KEY: &str = "telegram:bot-token";
 const API: &str = "https://api.telegram.org";
@@ -30,6 +41,34 @@ const APPROVE: &str = "y:";
 const DENY: &str = "n:";
 const TURN_ON: &str = "t:on";
 const TURN_OFF: &str = "t:off";
+/// Shows one audit entry: `d:<entry id>`.
+const DETAIL: &str = "d:";
+/// Sets the notification mode: `m:off`, `m:failures`, `m:all`.
+const MODE: &str = "m:";
+const KILL_CONFIRM: &str = "k:yes";
+const KILL_CANCEL: &str = "k:no";
+/// Approved requests whose message still waits for the command's result.
+const MAX_AWAITING: usize = 50;
+/// Entries a list shows by default, and at most.
+const LIST_DEFAULT: usize = 10;
+const LIST_MAX: usize = 20;
+/// Audit lines read for searches and counts.
+const SCAN: usize = 2000;
+
+const COMMANDS: &[(&str, &str)] = &[
+    ("history", "Recent commands and their results"),
+    ("failed", "Recent failures and denials"),
+    ("find", "Search history: /find nginx"),
+    ("pending", "Approvals waiting for you"),
+    ("stats", "Numbers for the last 24 hours"),
+    ("status", "Agent access, agents and hosts"),
+    ("on", "Send approval requests here"),
+    ("off", "Stop sending approval requests here"),
+    ("hosts", "Hosts and their access levels"),
+    ("notify", "When to message you about commands"),
+    ("stop", "Kill switch: turn agent access off"),
+    ("help", "What this bot can do"),
+];
 
 pub const EVENT_STATUS: &str = "telegram://status";
 
@@ -45,6 +84,46 @@ struct Config {
     /// Approval requests are not sent to Telegram while true. Termly itself
     /// still asks in its window.
     paused: bool,
+    /// Messages about commands that ran without asking.
+    notify: Notify,
+}
+
+/// Which commands that ran without asking get a message.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Notify {
+    Off,
+    /// Failed, denied, or a non-zero exit status.
+    #[default]
+    Failures,
+    All,
+}
+
+impl Notify {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "off" => Some(Self::Off),
+            "failures" => Some(Self::Failures),
+            "all" => Some(Self::All),
+            _ => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Failures => "failures",
+            Self::All => "all",
+        }
+    }
+
+    fn wants(self, entry: &Entry) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Failures => entry.is_problem(),
+            Self::All => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +136,7 @@ pub struct TelegramStatus {
     enabled: bool,
     /// While not linked: the code to send to the bot.
     pairing_code: Option<String>,
+    notify: Notify,
 }
 
 struct Pending {
@@ -72,6 +152,8 @@ pub struct Telegram {
     wrong_codes: std::sync::atomic::AtomicU32,
     /// Approval id → the message that asks for it.
     messages: Mutex<HashMap<String, Pending>>,
+    /// Approved requests, oldest first: the message gets the result.
+    awaiting: Mutex<VecDeque<(String, Pending)>>,
     poller: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     client: reqwest::Client,
 }
@@ -201,18 +283,6 @@ fn switch_buttons(enabled: bool) -> Value {
     }
 }
 
-/// Lists /on, /off and /status in the bot's menu. Best effort.
-async fn set_commands(telegram: &Telegram, token: &str) {
-    let body = json!({ "commands": [
-        { "command": "on", "description": "Send approval requests here" },
-        { "command": "off", "description": "Stop sending approval requests here" },
-        { "command": "status", "description": "Show whether requests are sent here" },
-    ]});
-    if let Err(e) = telegram.call::<Value>(token, "setMyCommands", body).await {
-        eprintln!("termly: could not set the Telegram bot's commands: {e}");
-    }
-}
-
 fn outcome_text(answer: &Approval) -> String {
     match answer {
         Approval::Approved { command: None } => "✅ <b>Approved</b>".into(),
@@ -237,6 +307,7 @@ impl Telegram {
             pairing: Mutex::default(),
             wrong_codes: std::sync::atomic::AtomicU32::new(0),
             messages: Mutex::default(),
+            awaiting: Mutex::default(),
             poller: Mutex::default(),
             client,
         })
@@ -278,6 +349,7 @@ impl Telegram {
             linked,
             enabled: !config.paused,
             pairing_code,
+            notify: config.notify,
         }
     }
 
@@ -326,6 +398,28 @@ impl Telegram {
         Ok(message.message_id)
     }
 
+    /// Sends to the linked chat, logging what fails.
+    async fn say(&self, text: &str, buttons: Option<Value>) {
+        let Some(chat_id) = self.linked_chat() else {
+            return;
+        };
+        if let Err(e) = self.send(chat_id, text, buttons).await {
+            eprintln!("termly: could not send to Telegram: {e}");
+        }
+    }
+
+    async fn remove_buttons(&self, chat_id: i64, message_id: i64) {
+        let Some(token) = self.token() else { return };
+        let body = json!({
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "reply_markup": { "inline_keyboard": [] },
+        });
+        let _ = self
+            .call::<Value>(&token, "editMessageReplyMarkup", body)
+            .await;
+    }
+
     async fn edit(&self, chat_id: i64, message_id: i64, text: &str) {
         let Some(token) = self.token() else { return };
         let body = json!({
@@ -365,11 +459,10 @@ impl Telegram {
             return false;
         }
         let text = request_text(request);
-        let buttons = json!([[
-            { "text": "✅ Approve", "callback_data": format!("{APPROVE}{}", request.id) },
-            { "text": "❌ Deny", "callback_data": format!("{DENY}{}", request.id) },
-        ]]);
-        match self.send(chat_id, &text, Some(buttons)).await {
+        match self
+            .send(chat_id, &text, Some(approval_buttons(&request.id)))
+            .await
+        {
             Ok(message_id) => {
                 lock(&self.messages).insert(request.id.clone(), Pending { message_id, text });
                 true
@@ -391,6 +484,233 @@ impl Telegram {
         };
         let text = format!("{}\n\n{}", pending.text, outcome_text(answer));
         self.edit(chat_id, pending.message_id, &text).await;
+        if matches!(answer, Approval::Approved { .. }) {
+            let mut awaiting = lock(&self.awaiting);
+            if awaiting.len() >= MAX_AWAITING {
+                awaiting.pop_front();
+            }
+            awaiting.push_back((
+                id.to_owned(),
+                Pending {
+                    message_id: pending.message_id,
+                    text,
+                },
+            ));
+        }
+    }
+
+    /// A command ended: show its result under its approval, or tell the
+    /// user about it when it ran without asking.
+    async fn ended(&self, entry: Entry) {
+        let Some(chat_id) = self.linked_chat() else {
+            return;
+        };
+        let approved = {
+            let mut awaiting = lock(&self.awaiting);
+            awaiting
+                .iter()
+                .position(|(id, _)| *id == entry.id)
+                .and_then(|i| awaiting.remove(i))
+        };
+        if let Some((_, pending)) = approved {
+            let text = report::result_text(&pending.text, &entry);
+            let buttons = json!([[{ "text": "📄 Details", "callback_data": format!("{DETAIL}{}", entry.id) }]]);
+            self.edit_with(chat_id, pending.message_id, &text, Some(buttons))
+                .await;
+            return;
+        }
+        let ran_alone = entry.decided_by.as_deref() == Some("policy");
+        if ran_alone && lock(&self.config).notify.wants(&entry) {
+            let buttons = json!([[{ "text": "📄 Details", "callback_data": format!("{DETAIL}{}", entry.id) }]]);
+            self.say(&report::notice_text(&entry), Some(buttons)).await;
+        }
+    }
+
+    async fn edit_with(&self, chat_id: i64, message_id: i64, text: &str, buttons: Option<Value>) {
+        let Some(token) = self.token() else { return };
+        let mut body = json!({
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": "HTML",
+        });
+        if let Some(buttons) = buttons {
+            body["reply_markup"] = json!({ "inline_keyboard": buttons });
+        }
+        if let Err(e) = self.call::<Value>(&token, "editMessageText", body).await {
+            eprintln!("termly: could not update the Telegram message: {e}");
+        }
+    }
+
+    fn entries(app: &AppHandle) -> Vec<Entry> {
+        crate::mcp::audit(app, SCAN)
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect()
+    }
+
+    /// Sends a numbered list of entries, newest first, with a button each.
+    async fn list(&self, title: &str, entries: &[&Entry]) {
+        let text = report::list_text(title, entries, now_ms());
+        let buttons: Vec<Value> = entries
+            .chunks(5)
+            .enumerate()
+            .map(|(row, chunk)| {
+                Value::Array(
+                    chunk
+                        .iter()
+                        .enumerate()
+                        .map(|(i, e)| {
+                            json!({
+                                "text": format!("{}", row * 5 + i + 1),
+                                "callback_data": format!("{DETAIL}{}", e.id),
+                            })
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+        let buttons = (!buttons.is_empty()).then_some(Value::Array(buttons));
+        self.say(&text, buttons).await;
+    }
+
+    async fn command(&self, app: &AppHandle, text: &str) {
+        let text = text.trim();
+        let (name, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        // `/history@my_bot` in menus.
+        let name = name.split('@').next().unwrap_or_default();
+        let arg = arg.trim();
+        let count = arg
+            .parse::<usize>()
+            .map_or(LIST_DEFAULT, |n| n.clamp(1, LIST_MAX));
+        match name {
+            "/history" => {
+                let entries = Self::entries(app);
+                let recent: Vec<&Entry> = entries.iter().rev().take(count).collect();
+                self.list("🕘 Recent commands", &recent).await;
+            }
+            "/failed" => {
+                let entries = Self::entries(app);
+                let failed: Vec<&Entry> = entries
+                    .iter()
+                    .rev()
+                    .filter(|e| e.is_problem())
+                    .take(count)
+                    .collect();
+                self.list("🔴 Recent failures", &failed).await;
+            }
+            "/find" if arg.is_empty() => {
+                self.say(
+                    "Send what to look for, e.g. <code>/find nginx</code>.",
+                    None,
+                )
+                .await;
+            }
+            "/find" => {
+                let needle = arg.to_lowercase();
+                let entries = Self::entries(app);
+                let found: Vec<&Entry> = entries
+                    .iter()
+                    .rev()
+                    .filter(|e| {
+                        [
+                            e.detail.as_str(),
+                            e.host.as_deref().unwrap_or_default(),
+                            e.agent.as_str(),
+                            e.tool.as_str(),
+                        ]
+                        .iter()
+                        .any(|f| f.to_lowercase().contains(&needle))
+                    })
+                    .take(LIST_DEFAULT)
+                    .collect();
+                let title = format!("🔎 {}", escape(&shorten(arg, 40)));
+                self.list(&title, &found).await;
+            }
+            "/on" | "/off" => {
+                if let Err(e) = self.set_enabled(app, name == "/on") {
+                    self.say(&escape(&e), None).await;
+                    return;
+                }
+                let enabled = self.enabled();
+                self.say(switch_text(enabled), Some(switch_buttons(enabled)))
+                    .await;
+            }
+            "/pending" => self.resend_pending().await,
+            "/stats" => {
+                self.say(&report::stats_text(&Self::entries(app), now_ms()), None)
+                    .await;
+            }
+            "/status" => {
+                let enabled = self.enabled();
+                self.say(
+                    &status_text(app, enabled).await,
+                    Some(switch_buttons(enabled)),
+                )
+                .await;
+            }
+            "/hosts" => self.say(&hosts_text(app), None).await,
+            "/notify" => match Notify::parse(arg) {
+                Some(mode) => self.set_notify(app, mode).await,
+                None => {
+                    let mode = lock(&self.config).notify;
+                    self.say(&notify_text(mode), Some(notify_buttons(mode)))
+                        .await;
+                }
+            },
+            "/stop" => {
+                let buttons = json!([[
+                    { "text": "⛔ Turn agent access off", "callback_data": KILL_CONFIRM },
+                    { "text": "Cancel", "callback_data": KILL_CANCEL },
+                ]]);
+                self.say(
+                    "Turn agent access off? Running commands stop and waiting \
+                     approvals are denied. Only Termly on your computer can turn it on again.",
+                    Some(buttons),
+                )
+                .await;
+            }
+            _ => self.say(&help_text(), None).await,
+        }
+    }
+
+    /// Sends each waiting approval again, so it is at the bottom of the chat.
+    async fn resend_pending(&self) {
+        let Some(chat_id) = self.linked_chat() else {
+            return;
+        };
+        let waiting: Vec<(String, i64, String)> = lock(&self.messages)
+            .iter()
+            .map(|(id, p)| (id.clone(), p.message_id, p.text.clone()))
+            .collect();
+        if waiting.is_empty() {
+            self.say("Nothing is waiting for your approval.", None)
+                .await;
+            return;
+        }
+        for (id, old, text) in waiting {
+            match self.send(chat_id, &text, Some(approval_buttons(&id))).await {
+                Ok(message_id) => {
+                    if let Some(p) = lock(&self.messages).get_mut(&id) {
+                        p.message_id = message_id;
+                    }
+                    self.remove_buttons(chat_id, old).await;
+                }
+                Err(e) => eprintln!("termly: could not send to Telegram: {e}"),
+            }
+        }
+    }
+
+    async fn set_notify(&self, app: &AppHandle, mode: Notify) {
+        let mut config = lock(&self.config).clone();
+        config.notify = mode;
+        if let Err(e) = self.save(config) {
+            eprintln!("termly: {e}");
+            self.say("Could not save the setting.", None).await;
+            return;
+        }
+        let _ = app.emit(EVENT_STATUS, self.status());
+        self.say(&notify_text(mode), None).await;
     }
 
     async fn on_message(&self, app: &AppHandle, message: Message) {
@@ -401,26 +721,7 @@ impl Telegram {
             return;
         }
         if self.linked_chat() == Some(message.chat.id) {
-            let command = text.trim().split(['@', ' ']).next().unwrap_or_default();
-            let change = match command {
-                "/on" => Some(true),
-                "/off" => Some(false),
-                _ => None,
-            };
-            if let Some(enabled) = change
-                && let Err(e) = self.set_enabled(app, enabled)
-            {
-                let _ = self.send(message.chat.id, &escape(&e), None).await;
-                return;
-            }
-            let enabled = self.enabled();
-            let _ = self
-                .send(
-                    message.chat.id,
-                    switch_text(enabled),
-                    Some(switch_buttons(enabled)),
-                )
-                .await;
+            self.command(app, text).await;
             return;
         }
         let expected = lock(&self.pairing)
@@ -455,7 +756,10 @@ impl Telegram {
         let _ = self
             .send(
                 message.chat.id,
-                "✅ Linked to Termly. Approval requests will arrive here.",
+                &format!(
+                    "✅ Linked to Termly. Approval requests will arrive here.\n\n{}",
+                    help_text()
+                ),
                 None,
             )
             .await;
@@ -469,77 +773,241 @@ impl Telegram {
             query.from.id == chat && query.message.as_ref().is_some_and(|m| m.chat.id == chat)
         });
         let data = query.data.as_deref().unwrap_or_default();
-        if from_linked && (data == TURN_ON || data == TURN_OFF) {
-            let enabled = data == TURN_ON;
-            let notice = match self.set_enabled(app, enabled) {
-                Ok(()) if enabled => "Turned on",
-                Ok(()) => "Turned off",
-                Err(_) => "Could not save the setting.",
-            };
-            if let (Some(chat), Some(message)) = (chat_id, &query.message) {
-                let now = self.enabled();
-                let body = json!({
-                    "chat_id": chat,
-                    "message_id": message.message_id,
-                    "text": switch_text(now),
-                    "parse_mode": "HTML",
-                    "reply_markup": { "inline_keyboard": switch_buttons(now) },
-                });
-                let _ = self.call::<Value>(&token, "editMessageText", body).await;
-            }
-            let body = json!({ "callback_query_id": query.id, "text": notice });
-            let _ = self
-                .call::<Value>(&token, "answerCallbackQuery", body)
-                .await;
-            return;
-        }
-        let parsed = data
-            .strip_prefix(APPROVE)
-            .map(|id| (id, true))
-            .or_else(|| data.strip_prefix(DENY).map(|id| (id, false)));
-        let notice = match (from_linked, parsed) {
-            (false, _) => "This chat is not linked to Termly.",
-            (true, None) => "Unknown button.",
-            (true, Some((id, approved))) => {
-                let answer = if approved {
-                    Approval::Approved { command: None }
-                } else {
-                    Approval::Denied("denied from Telegram".into())
-                };
-                match crate::mcp::respond(app, id, answer) {
-                    Ok(()) if approved => "Approved",
-                    Ok(()) => "Denied",
-                    Err(_) => {
-                        if let (Some(chat), Some(message)) = (chat_id, &query.message) {
-                            lock(&self.messages).remove(id);
-                            let body = json!({
-                                "chat_id": chat,
-                                "message_id": message.message_id,
-                                "reply_markup": { "inline_keyboard": [] },
-                            });
-                            let _ = self
-                                .call::<Value>(&token, "editMessageReplyMarkup", body)
-                                .await;
-                        }
-                        "This request is no longer waiting."
-                    }
-                }
-            }
+        let notice = if from_linked {
+            self.on_button(app, data, query.message.as_ref()).await
+        } else {
+            "This chat is not linked to Termly."
         };
         let body = json!({ "callback_query_id": query.id, "text": notice });
         let _ = self
             .call::<Value>(&token, "answerCallbackQuery", body)
             .await;
     }
+
+    /// Acts on a button of the linked chat; the text is shown briefly.
+    async fn on_button(
+        &self,
+        app: &AppHandle,
+        data: &str,
+        message: Option<&Message>,
+    ) -> &'static str {
+        let chat_id = self.linked_chat();
+        let answer = data
+            .strip_prefix(APPROVE)
+            .map(|id| (id, true))
+            .or_else(|| data.strip_prefix(DENY).map(|id| (id, false)));
+        if let Some((id, approved)) = answer {
+            let answer = if approved {
+                Approval::Approved { command: None }
+            } else {
+                Approval::Denied("denied from Telegram".into())
+            };
+            return match crate::mcp::respond(app, id, answer) {
+                Ok(()) if approved => "Approved",
+                Ok(()) => "Denied",
+                Err(_) => {
+                    if let (Some(chat), Some(message)) = (chat_id, message) {
+                        lock(&self.messages).remove(id);
+                        self.remove_buttons(chat, message.message_id).await;
+                    }
+                    "This request is no longer waiting."
+                }
+            };
+        }
+        if data == TURN_ON || data == TURN_OFF {
+            let enabled = data == TURN_ON;
+            if self.set_enabled(app, enabled).is_err() {
+                return "Could not save the setting.";
+            }
+            if let (Some(chat), Some(message)) = (chat_id, message) {
+                let now = self.enabled();
+                self.edit_with(
+                    chat,
+                    message.message_id,
+                    switch_text(now),
+                    Some(switch_buttons(now)),
+                )
+                .await;
+            }
+            return if enabled { "Turned on" } else { "Turned off" };
+        }
+        if let Some(id) = data.strip_prefix(DETAIL) {
+            let entries = Self::entries(app);
+            return match entries.iter().rev().find(|e| e.id == id) {
+                Some(entry) => {
+                    self.say(&report::detail_text(entry, now_ms()), None).await;
+                    ""
+                }
+                None => "This entry is no longer in the history.",
+            };
+        }
+        if let Some(mode) = data.strip_prefix(MODE).and_then(Notify::parse) {
+            if let (Some(chat), Some(message)) = (chat_id, message) {
+                self.remove_buttons(chat, message.message_id).await;
+            }
+            self.set_notify(app, mode).await;
+            return "Saved";
+        }
+        if data == KILL_CONFIRM || data == KILL_CANCEL {
+            if let (Some(chat), Some(message)) = (chat_id, message) {
+                self.remove_buttons(chat, message.message_id).await;
+            }
+            if data == KILL_CANCEL {
+                return "Cancelled";
+            }
+            return match crate::mcp::turn_off(app).await {
+                Ok(()) => {
+                    self.say(
+                        "⛔ <b>Agent access is off.</b> Turn it on again in Termly on your computer.",
+                        None,
+                    )
+                    .await;
+                    "Agent access is off"
+                }
+                Err(e) => {
+                    eprintln!("termly: {e}");
+                    "Could not turn agent access off"
+                }
+            };
+        }
+        "Unknown button."
+    }
+}
+
+fn approval_buttons(id: &str) -> Value {
+    json!([[
+        { "text": "✅ Approve", "callback_data": format!("{APPROVE}{id}") },
+        { "text": "❌ Deny", "callback_data": format!("{DENY}{id}") },
+    ]])
+}
+
+fn now_ms() -> u64 {
+    termly_mcp::gateway::now_ms()
+}
+
+fn help_text() -> String {
+    let mut text = String::from(
+        "<b>Termly bot</b>\n\nApproval requests arrive here with Approve and Deny buttons; once a command ends, its message shows the result.\n",
+    );
+    for (name, what) in COMMANDS {
+        text.push_str(&format!("\n/{name} · {what}"));
+    }
+    text.push_str("\n\n<i>/history 20</i> shows more; <i>/notify all</i> sets the mode directly.");
+    text
+}
+
+fn notify_text(mode: Notify) -> String {
+    let now = match mode {
+        Notify::Off => "Off: only approval requests come here.",
+        Notify::Failures => {
+            "Failures: you also hear about commands that ran without asking and failed, were denied or exited non-zero."
+        }
+        Notify::All => "All: you also hear about every command that ran without asking.",
+    };
+    format!("🔔 <b>Notifications</b>\n{now}")
+}
+
+fn notify_buttons(current: Notify) -> Value {
+    let button = |mode: Notify, label: &str| {
+        let mark = if mode == current { "• " } else { "" };
+        json!({ "text": format!("{mark}{label}"), "callback_data": format!("{MODE}{}", mode.key()) })
+    };
+    json!([[
+        button(Notify::Off, "Off"),
+        button(Notify::Failures, "Failures"),
+        button(Notify::All, "All"),
+    ]])
+}
+
+async fn status_text(app: &AppHandle, telegram_on: bool) -> String {
+    let overview = crate::mcp::overview(app).await;
+    let access = match (overview.enabled, overview.running) {
+        (true, true) => "🟢 on",
+        (true, false) => "🟠 on, but not listening",
+        (false, _) => "⚪ off",
+    };
+    let mut text = format!("<b>Termly</b>\n<b>Agent access:</b> {access}");
+    if let Some(error) = &overview.error {
+        text.push_str(&format!("\n⚠️ {}", escape(error)));
+    }
+    text.push_str(if telegram_on {
+        "\n<b>Approvals in Telegram:</b> 🔔 on (/off to stop)"
+    } else {
+        "\n<b>Approvals in Telegram:</b> 🔕 off (/on to resume)"
+    });
+    text.push_str(&format!(
+        "\n<b>Waiting approvals:</b> {}\n<b>Hosts:</b> {}",
+        overview.waiting,
+        app.state::<AppState>().hosts.list().len()
+    ));
+    text.push_str("\n\n<b>Agents</b>");
+    if overview.agents.is_empty() {
+        text.push_str("\nNone yet.");
+    }
+    for (name, enabled) in &overview.agents {
+        let mark = if *enabled { "🟢" } else { "⚪" };
+        text.push_str(&format!("\n{mark} {}", escape(name)));
+    }
+    text
+}
+
+fn hosts_text(app: &AppHandle) -> String {
+    let mut hosts = app.state::<AppState>().hosts.list();
+    if hosts.is_empty() {
+        return "No hosts yet. Add servers in Termly.".into();
+    }
+    hosts.sort_by_key(|h| h.alias.to_lowercase());
+    let mut text = String::from("<b>🖥 Hosts</b>\n");
+    for host in hosts.iter().take(50) {
+        let access = match host.permission {
+            PermissionLevel::ReadOnly => "👁 read-only",
+            PermissionLevel::Ask => "✋ ask",
+            PermissionLevel::Auto => "⚡ auto",
+        };
+        text.push_str(&format!("\n{access} · <b>{}</b>", escape(&host.alias)));
+    }
+    if hosts.len() > 50 {
+        text.push_str(&format!("\n… and {} more", hosts.len() - 50));
+    }
+    text.push_str("\n\n<i>ask</i>: every change needs you. <i>auto</i>: only risky ones do.");
+    text
+}
+
+/// Called for each finished audit entry.
+pub fn on_activity(app: &AppHandle, entry: &Activity) {
+    let Some(telegram) = app.try_state::<Telegram>() else {
+        return;
+    };
+    if telegram.linked_chat().is_none() {
+        return;
+    }
+    let Some(entry) = serde_json::to_value(entry)
+        .ok()
+        .and_then(|v| serde_json::from_value::<Entry>(v).ok())
+        .filter(Entry::is_final)
+    else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        app.state::<Telegram>().ended(entry).await;
+    });
 }
 
 async fn poll(app: AppHandle) {
     let telegram = app.state::<Telegram>();
-    if let Some(token) = telegram.token() {
-        set_commands(&telegram, &token).await;
-    }
     let mut offset = 0_i64;
     let mut backoff = Duration::from_secs(1);
+    if let Some(token) = telegram.token() {
+        let commands: Vec<Value> = COMMANDS
+            .iter()
+            .map(|(command, description)| json!({ "command": command, "description": description }))
+            .collect();
+        let body = json!({ "commands": commands, "scope": { "type": "all_private_chats" } });
+        if let Err(e) = telegram.call::<Value>(&token, "setMyCommands", body).await {
+            eprintln!("termly: could not set the bot's commands: {e}");
+        }
+    }
     while let Some(token) = telegram.token() {
         let body = json!({
             "offset": offset,
@@ -636,6 +1104,7 @@ pub fn telegram_disconnect(app: AppHandle) -> Result<TelegramStatus, String> {
     *lock(&telegram.token) = None;
     *lock(&telegram.pairing) = None;
     lock(&telegram.messages).clear();
+    lock(&telegram.awaiting).clear();
     telegram.save(Config::default())?;
     Ok(telegram.status())
 }
@@ -648,12 +1117,21 @@ pub fn telegram_set_enabled(app: AppHandle, enabled: bool) -> Result<TelegramSta
 }
 
 #[tauri::command]
+pub fn telegram_set_notify(app: AppHandle, notify: Notify) -> Result<TelegramStatus, String> {
+    let telegram = app.state::<Telegram>();
+    let mut config = lock(&telegram.config).clone();
+    config.notify = notify;
+    telegram.save(config)?;
+    Ok(telegram.status())
+}
+
+#[tauri::command]
 pub async fn telegram_test(state: State<'_, Telegram>) -> Result<(), String> {
     let chat_id = state.linked_chat().ok_or("no chat is linked yet")?;
     state
         .send(
             chat_id,
-            "👋 Test from Termly. Approval requests will arrive here.",
+            "👋 Test from Termly. Approval requests will arrive here. Send /help to see what else the bot does.",
             None,
         )
         .await

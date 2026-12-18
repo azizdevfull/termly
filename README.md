@@ -79,10 +79,15 @@ sudo on stdin; agents never see it. Changes asked for as root always ask.
 **Approve from your phone.** In Settings, connect a Telegram bot you create
 with @BotFather and link your chat with a one-time code. Approval requests then
 also arrive in that chat with Approve and Deny buttons; only the linked chat is
-obeyed, and the bot token stays in the OS keychain. The request text passes
-through Telegram's servers. To pause them, turn off "Send approval requests to
-Telegram" in Settings or send `/off` to the bot (`/on` brings them back);
-Termly keeps asking in its own window either way.
+obeyed, and the bot token stays in the OS keychain. To pause them, turn off
+"Send approval requests to Telegram" in Settings or send `/off` to the bot
+(`/on` brings them back); Termly keeps asking in its own window either way.
+Once an approved command ends, its message shows the exit status, duration and
+output. The bot also answers `/history`, `/failed`, `/find`, `/pending`,
+`/stats`, `/status`, `/hosts` and `/stop` (the kill switch: it can turn agent
+access off, never on), and with `/notify` it can tell you about commands that
+ran without asking (off, failures only, or all). Commands and their output pass
+through Telegram's servers.
 
 **Touch ID / Windows Hello.** "Require Touch ID (Windows Hello) for saved
 passwords" in Settings asks you to confirm before Termly uses a saved password,

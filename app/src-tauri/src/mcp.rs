@@ -321,6 +321,7 @@ impl Backend for AppBackend {
         let _ = self.app.emit(EVENT_ACTIVITY, entry);
         if matches!(entry.status, Status::Done | Status::Failed | Status::Denied) {
             self.append_audit(entry);
+            crate::telegram::on_activity(&self.app, entry);
         }
     }
 }
@@ -684,9 +685,7 @@ fn answer_approval(state: &McpState, id: &str, answer: Approval) -> Result<(), S
         .map_err(|_| "this request is no longer waiting".to_owned())
 }
 
-/// Newest audit entries, oldest first.
-#[tauri::command]
-pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
+fn read_audit(state: &McpState, limit: usize) -> Vec<Value> {
     let path = lock(&state.gateway.backend().audit).clone();
     let text = fs::read_to_string(path).unwrap_or_default();
     let lines: Vec<&str> = text.lines().collect();
@@ -694,6 +693,55 @@ pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
+}
+
+/// Newest audit entries, oldest first.
+#[tauri::command]
+pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
+    read_audit(&state, limit)
+}
+
+/// Newest audit entries, oldest first, for the Telegram bot.
+pub fn audit(app: &AppHandle, limit: usize) -> Vec<Value> {
+    read_audit(&app.state::<McpState>(), limit)
+}
+
+/// What the Telegram bot's /status shows.
+pub struct Overview {
+    pub enabled: bool,
+    pub running: bool,
+    /// Name and whether it is on.
+    pub agents: Vec<(String, bool)>,
+    pub waiting: usize,
+    pub error: Option<String>,
+}
+
+pub async fn overview(app: &AppHandle) -> Overview {
+    let state = app.state::<McpState>();
+    let status = state.status().await;
+    Overview {
+        enabled: status.enabled,
+        running: status.running,
+        agents: status
+            .agents
+            .into_iter()
+            .map(|a| (a.name, a.enabled))
+            .collect(),
+        waiting: lock(&state.gateway.backend().pending).len(),
+        error: status.error,
+    }
+}
+
+/// The kill switch, pressed from outside the app window (Telegram).
+pub async fn turn_off(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<McpState>();
+    state.update(|c| {
+        c.enabled = false;
+        Ok(())
+    })?;
+    state.stop().await;
+    let _ = app.emit(EVENT_STATUS, ());
+    Ok(())
 }
 
 /// `Termly mcp [--agent <id>]`: stdio bridge for clients such as Claude Desktop.

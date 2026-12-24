@@ -23,6 +23,7 @@ import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { FilesView } from "@/views/files-view";
 import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 import { WhatsNew } from "@/views/whats-new";
@@ -94,6 +95,8 @@ export function App() {
                       <Welcome />
                     ) : t.kind === "whats-new" ? (
                       <WhatsNew version={version} />
+                    ) : t.kind === "files" ? (
+                      <FilesView tab={t} />
                     ) : (
                       <TabView
                         tab={t}

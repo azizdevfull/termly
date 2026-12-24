@@ -122,7 +122,7 @@ pub struct Verifier {
     verdict: Arc<Mutex<Option<KeyVerdict>>>,
 }
 
-fn fingerprint(key: &PublicKey) -> String {
+pub(crate) fn fingerprint(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
 
@@ -344,7 +344,7 @@ fn error(message: String) -> TestOutcome {
 
 /// A connected, authenticated session. Dropping it disconnects.
 pub struct Connection {
-    handle: Handle<Verifier>,
+    pub(crate) handle: Handle<Verifier>,
     pub auth_method: String,
     /// The jump host connection carrying this one; kept alive with it.
     _jump: Option<Box<Connection>>,
@@ -1082,14 +1082,14 @@ mod live {
 
 /// End-to-end shell session against an in-process russh server.
 #[cfg(test)]
-mod shell_loopback {
+pub(crate) mod shell_loopback {
     use super::*;
     use russh::server::{self, Auth, Msg, Session};
     use russh::{Channel, ChannelId};
     use tokio::sync::mpsc;
 
     /// Throwaway host key used only by this test server.
-    const HOST_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+    pub(crate) const HOST_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
 b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
 QyNTUxOQAAACD/7FCsiokDFy6nMpHGwQC2J5JaBarfB/uUQK48ELGoOAAAAJAbyUUxG8lF
 MQAAAAtzc2gtZWQyNTUxOQAAACD/7FCsiokDFy6nMpHGwQC2J5JaBarfB/uUQK48ELGoOA

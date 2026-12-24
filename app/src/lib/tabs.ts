@@ -23,10 +23,19 @@ export interface TerminalTab {
   broadcast: boolean;
 }
 
+/** Two-pane file manager: this computer and one host over SFTP. */
+export interface FilesTab {
+  id: string;
+  kind: "files";
+  hostId: string;
+  title: string;
+}
+
 export type Tab =
   | { id: "welcome"; kind: "welcome" }
   | { id: "whats-new"; kind: "whats-new" }
-  | TerminalTab;
+  | TerminalTab
+  | FilesTab;
 
 export const MAX_PANES = 4;
 
@@ -34,6 +43,8 @@ interface TabsState {
   tabs: Tab[];
   active: string;
   openTerminal: (host: Host) => void;
+  /** Opens a file manager tab for `host`. */
+  openFiles: (host: Host) => void;
   /** Opens the "What's new" tab, or switches to it. */
   openWhatsNew: () => void;
   /** Adds a pane to the active tab: `host`, or the focused pane's host. */
@@ -54,6 +65,7 @@ const welcome: Tab = { id: "welcome", kind: "welcome" };
 export function tabTitle(tab: Tab): string {
   if (tab.kind === "welcome") return "Welcome";
   if (tab.kind === "whats-new") return "What's new";
+  if (tab.kind === "files") return `${tab.title} · Files`;
   const first = tab.panes[0]?.title ?? "Terminal";
   return tab.panes.length > 1 ? `${first} +${tab.panes.length - 1}` : first;
 }
@@ -81,7 +93,12 @@ const mapTab = (
 const KEY = "termly.tabs";
 
 interface Saved {
-  tabs: { panes: { hostId: string; title: string }[]; dir: SplitDir }[];
+  tabs: {
+    /** Absent for terminal tabs (the only kind saved before). */
+    kind?: "files";
+    panes: { hostId: string; title: string }[];
+    dir: SplitDir;
+  }[];
   active: number;
 }
 
@@ -100,6 +117,15 @@ function restore(): Pick<TabsState, "tabs" | "active"> {
         .slice(0, MAX_PANES)
         .map((p) => pane({ id: p.hostId, alias: String(p.title ?? "") }));
       if (!panes.length) continue;
+      if (t.kind === "files") {
+        tabs.push({
+          id: crypto.randomUUID(),
+          kind: "files",
+          hostId: panes[0].hostId,
+          title: panes[0].title,
+        });
+        continue;
+      }
       tabs.push({
         id: crypto.randomUUID(),
         kind: "terminal",
@@ -117,15 +143,24 @@ function restore(): Pick<TabsState, "tabs" | "active"> {
 }
 
 function persist(s: Pick<TabsState, "tabs" | "active">) {
-  const terminals = s.tabs.filter(
-    (t): t is TerminalTab => t.kind === "terminal",
+  const kept = s.tabs.filter(
+    (t): t is TerminalTab | FilesTab =>
+      t.kind === "terminal" || t.kind === "files",
   );
   const saved: Saved = {
-    tabs: terminals.map((t) => ({
-      panes: t.panes.map(({ hostId, title }) => ({ hostId, title })),
-      dir: t.dir,
-    })),
-    active: terminals.findIndex((t) => t.id === s.active),
+    tabs: kept.map((t) =>
+      t.kind === "files"
+        ? {
+            kind: "files",
+            panes: [{ hostId: t.hostId, title: t.title }],
+            dir: "row",
+          }
+        : {
+            panes: t.panes.map(({ hostId, title }) => ({ hostId, title })),
+            dir: t.dir,
+          },
+    ),
+    active: kept.findIndex((t) => t.id === s.active),
   };
   try {
     localStorage.setItem(KEY, JSON.stringify(saved));
@@ -148,6 +183,16 @@ export const useTabs = create<TabsState>((set, get) => ({
       focused: p.id,
       dir: "row",
       broadcast: false,
+    };
+    set((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
+  },
+
+  openFiles: (host) => {
+    const tab: FilesTab = {
+      id: crypto.randomUUID(),
+      kind: "files",
+      hostId: host.id,
+      title: host.alias,
     };
     set((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
   },
@@ -198,7 +243,7 @@ export const useTabs = create<TabsState>((set, get) => ({
     const tab = activeTerminal();
     if (!tab) {
       const { active } = get();
-      if (active === "whats-new") get().close(active);
+      if (active !== "welcome") get().close(active);
       return;
     }
     get().closePane(tab.id, tab.focused);

@@ -1,4 +1,5 @@
 mod background;
+mod files;
 mod hosts;
 mod mcp;
 mod secrets;
@@ -47,6 +48,7 @@ pub fn run() {
             let require_unlock = app_settings.get().require_unlock;
             app.manage(app_settings);
             app.manage(sessions::Sessions::default());
+            app.manage(files::Files::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
                 secrets: Box::new(secrets::KeychainSecrets::open(
@@ -74,6 +76,18 @@ pub fn run() {
             sessions::session_write,
             sessions::session_resize,
             sessions::session_close,
+            files::sftp_open,
+            files::sftp_close,
+            files::sftp_list,
+            files::sftp_mkdir,
+            files::sftp_rename,
+            files::sftp_remove,
+            files::local_list,
+            files::local_mkdir,
+            files::local_rename,
+            files::local_remove,
+            files::transfer_start,
+            files::transfer_cancel,
             mcp::mcp_status,
             mcp::mcp_set_enabled,
             mcp::mcp_kill,

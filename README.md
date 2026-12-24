@@ -93,6 +93,19 @@ through Telegram's servers.
 passwords" in Settings asks you to confirm before Termly uses a saved password,
 key passphrase or sudo password; one confirmation lasts 15 minutes.
 
+## Files (SFTP)
+
+**Browse files** on a host (its row in the host list, or `Ctrl+K`) opens a
+two-pane tab: this computer on the left, the server over SFTP on the right.
+Drag files or folders from one side to the other (or onto a folder) to copy
+them, or use Upload / Download. Transfers show progress and speed and can be
+cancelled; a cancelled or failed download leaves no half-written file. Termly
+asks before replacing anything with the same name. Rename (`F2`), delete
+(`Del`), new folder, dotfiles on or off, and a path bar you can type into. It
+uses the host's saved login, jump hosts and host key checks, like a terminal.
+This is for you, not for agents: agents still move files only through
+`upload_file` and `write_file`, with their approvals.
+
 ## Project layout
 
 ```

@@ -5,6 +5,7 @@ import {
   Bot,
   Columns2,
   FileDown,
+  FolderTree,
   Moon,
   Plus,
   Radio,
@@ -25,11 +26,11 @@ import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
 import { runSnippet, useSnippets } from "@/lib/snippets";
-import { useTabs } from "@/lib/tabs";
+import { activeTerminal, useTabs } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
 
-type Mode = "all" | "hosts" | "snippets";
+type Mode = "all" | "hosts" | "files" | "snippets";
 
 export const usePalette = create<{ open: boolean; mode: Mode }>(() => ({
   open: false,
@@ -106,6 +107,13 @@ function Palette({
       run: () => useTabs.getState().openTerminal(h),
     }));
     if (mode === "hosts") return hostItems;
+    if (mode === "files")
+      return hostItems.map((item, i) => ({
+        ...item,
+        id: `files:${hosts[i].id}`,
+        icon: <FolderTree />,
+        run: () => useTabs.getState().openFiles(hosts[i]),
+      }));
     const snippetItems: Item[] = snippets.map((s) => ({
       id: `snippet:${s.id}`,
       group: "Snippets",
@@ -131,6 +139,22 @@ function Palette({
         label: "Split down",
         keys: "Ctrl Shift E",
         run: () => useTabs.getState().split("column"),
+      },
+      {
+        id: "files",
+        group: "Actions",
+        icon: <FolderTree />,
+        label: "Browse files on this host",
+        hint: "sftp upload download",
+        run: () => {
+          const tab = activeTerminal();
+          const pane = tab?.panes.find((p) => p.id === tab.focused);
+          const host = useHosts
+            .getState()
+            .hosts.find((h) => h.id === pane?.hostId);
+          if (host) useTabs.getState().openFiles(host);
+          else openPalette("files");
+        },
       },
       {
         id: "broadcast",
@@ -254,9 +278,11 @@ function Palette({
           placeholder={
             mode === "hosts"
               ? "Open a terminal on…"
-              : mode === "snippets"
-                ? "Run a snippet in the focused terminal…"
-                : "Search hosts, snippets and actions…"
+              : mode === "files"
+                ? "Browse files on…"
+                : mode === "snippets"
+                  ? "Run a snippet in the focused terminal…"
+                  : "Search hosts, snippets and actions…"
           }
           className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
@@ -265,7 +291,7 @@ function Palette({
       <ul className="max-h-[50vh] overflow-y-auto p-1.5">
         {visible.length === 0 && (
           <li className="px-3 py-6 text-center text-sm text-muted-foreground">
-            {hosts.length === 0 && mode === "hosts"
+            {hosts.length === 0 && (mode === "hosts" || mode === "files")
               ? "No hosts yet."
               : "No matches."}
           </li>

@@ -1,5 +1,6 @@
 import {
   Columns2,
+  FolderOpen,
   Home,
   Radio,
   Sparkles,
@@ -24,9 +25,11 @@ export function TabBar() {
               ? Home
               : t.kind === "whats-new"
                 ? Sparkles
-                : split
-                  ? Columns2
-                  : SquareTerminal;
+                : t.kind === "files"
+                  ? FolderOpen
+                  : split
+                    ? Columns2
+                    : SquareTerminal;
           const isActive = t.id === active;
           const title = tabTitle(t);
           return (
@@ -53,6 +56,7 @@ export function TabBar() {
                   "size-3.5 shrink-0",
                   t.kind === "terminal" && "text-emerald-500",
                   t.kind === "whats-new" && "text-primary",
+                  t.kind === "files" && "text-amber-500",
                 )}
               />
               <span className="truncate">{title}</span>

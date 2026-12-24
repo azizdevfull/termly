@@ -4,6 +4,7 @@ import {
   FileDown,
   Folder,
   FolderInput,
+  FolderTree,
   FolderMinus,
   FolderOpen,
   FolderPlus,
@@ -183,6 +184,16 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
                 <SquareTerminal />
               </Button>
             </Tooltip>
+            <Tooltip content="Browse files (SFTP)">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => useTabs.getState().openFiles(host)}
+                aria-label={`Browse files on ${host.alias}`}
+              >
+                <FolderTree />
+              </Button>
+            </Tooltip>
             <Tooltip content="Test connection">
               <Button
                 size="icon-xs"
@@ -223,6 +234,9 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => useTabs.getState().split("row", host)}>
           <Columns2 /> Open in split
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => useTabs.getState().openFiles(host)}>
+          <FolderTree /> Browse files
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host, true)}>
           <Plug /> Test connection

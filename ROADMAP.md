@@ -107,7 +107,7 @@ Goal: Termly is also a daily-driver SSH client for humans.
 - [x] Terminal themes, font size, cursor style
 - [x] Split panes (up to 4 per tab)
 - [x] Session restore and auto-reconnect
-- [ ] SFTP dual-pane file manager, drag-and-drop
+- [x] SFTP dual-pane file manager, drag-and-drop
 - [ ] Port forwarding: local / remote / dynamic (SOCKS)
 - [x] Jump host / ProxyJump (chains, imported from ~/.ssh/config)
 - [x] Snippets and broadcast to multiple hosts

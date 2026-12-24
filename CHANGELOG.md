@@ -8,6 +8,14 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.13.0 — 2026-12-24
+
+### New
+
+- **File manager (SFTP).** Browse a host's files next to this computer's: use the folder button on a host, its right-click menu, or `Ctrl+K`. Drag files and folders from one side to the other to copy them, or use Upload and Download.
+- **Transfers you can follow.** Each copy shows progress and speed and can be cancelled. A failed or cancelled download leaves no half-written file, and Termly asks before replacing anything with the same name.
+- Rename (`F2`), delete (`Del`), new folder, show or hide dotfiles, and a path bar you can type into. Files tabs come back when Termly restarts.
+
 ## 0.12.0 — 2026-12-18
 
 ### New

@@ -586,6 +586,43 @@ export const uz = {
     "Agentlar faqat host aliaslarini koʻradi, kalit yoki parollarni hech qachon koʻrmaydi. Har bir hostning darajasi bor: {readOnly}, {ask} yoki {auto}. Xavfli buyruqlar har doim tasdigʻingizni kutadi va har bir amal jurnalga yoziladi.",
   Shortcuts: "Tezkor tugmalar",
 
+  // Port forwarding
+  "Port forwarding": "Port yoʻnaltirish",
+  "Port forwarding…": "Port yoʻnaltirish…",
+  "Reach a service that only the server can see, such as its database, from a port on this computer. The traffic goes through SSH.":
+    "Faqat serverning oʻziga koʻrinadigan xizmatga, masalan, bazasiga shu kompyuterdagi port orqali ulaning. Trafik SSH ichidan oʻtadi.",
+  "Add a host first.": "Avval host qoʻshing.",
+  "No forwarded ports yet. Add one below.":
+    "Hali yoʻnaltirilgan port yoʻq. Quyida qoʻshing.",
+  "Opened by an AI agent": "AI agent ochgan",
+  "Copy the local address": "Lokal manzilni nusxalash",
+  "Copied {text}": "{text} nusxalandi",
+  "Port {port} is not available: another program uses it, or the system reserves it.":
+    "{port}-port band: uni boshqa dastur ishlatyapti yoki tizim oʻziga ajratgan.",
+  "Use {port}": "{port} ni ishlatish",
+  "New port": "Yangi port",
+  "Edit port": "Portni tahrirlash",
+  "Add port": "Port qoʻshish",
+  Host: "Host",
+  "One service": "Bitta xizmat",
+  "SOCKS5 proxy": "SOCKS5 proksi",
+  "Name, e.g. MySQL": "Nomi, masalan, MySQL",
+  "Address on the server": "Serverdagi manzil",
+  "Port here": "Shu yerdagi port",
+  "Programs set to use this proxy reach everything the server can reach, with the server's address.":
+    "Shu proksiga sozlangan dasturlar server yeta oladigan hamma joyga serverning manzili bilan ulanadi.",
+  "Only programs on this computer can use the port. 127.0.0.1 is the server itself.":
+    "Portdan faqat shu kompyuterdagi dasturlar foydalana oladi. 127.0.0.1 bu serverning oʻzi.",
+  "{n} port(s) open": "{n} ta port ochiq",
+  "tunnel mysql redis socks proxy": "tunnel mysql redis socks proksi",
+  "Open port forwarding": "Port yoʻnaltirishni ochish",
+  "Open a tunnel": "Tunnel ochish",
+  "Close a tunnel": "Tunnelni yopish",
+  "Port on this computer → where it leads from the server":
+    "Shu kompyuterdagi port → serverdan qayerga olib boradi",
+  "What goes through it is not shown or asked about again. It stays open until the agent or you close it, in Port forwarding.":
+    "Undan oʻtadigan maʼlumot koʻrsatilmaydi va qayta soʻralmaydi. Agent yoki siz Port yoʻnaltirish oynasida yopmaguningizcha ochiq turadi.",
+
   // Support
   "Support Termly": "Termlyʼni qoʻllab-quvvatlash",
   "Termly is free and open source. A star on GitHub helps other people find it.":

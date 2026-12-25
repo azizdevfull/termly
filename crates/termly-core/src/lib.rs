@@ -8,9 +8,11 @@ pub mod sftp;
 pub mod ssh;
 pub mod ssh_config;
 mod store;
+pub mod tunnel;
 
 pub use host::{
-    AuthMethod, Host, HostError, MAX_FOLDER_LEN, PermissionLevel, SudoMode, normalize_folder,
+    AuthMethod, Forward, Host, HostError, MAX_FOLDER_LEN, PermissionLevel, SudoMode, Target,
+    normalize_folder,
 };
 pub use store::{
     HostStore, ImportReport, MemorySecrets, SecretKind, SecretStore, StoreError, secret_key,

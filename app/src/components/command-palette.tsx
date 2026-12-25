@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Activity,
   Bot,
+  Cable,
   Columns2,
   FileDown,
   FolderTree,
@@ -29,6 +30,7 @@ import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
 import { runSnippet, useSnippets } from "@/lib/snippets";
 import { activeTerminal, useTabs } from "@/lib/tabs";
+import { useTunnels } from "@/lib/tunnels";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
 import { fold, tr } from "@/lib/i18n";
@@ -158,6 +160,14 @@ function Palette({
           if (host) useTabs.getState().openFiles(host);
           else openPalette("files");
         },
+      },
+      {
+        id: "ports",
+        group: "Actions",
+        icon: <Cable />,
+        label: tr("Port forwarding"),
+        hint: tr("tunnel mysql redis socks proxy"),
+        run: () => useTunnels.getState().openDialog(null),
       },
       {
         id: "broadcast",

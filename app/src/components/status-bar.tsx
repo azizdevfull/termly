@@ -1,4 +1,5 @@
 import { Activity } from "lucide-react";
+import { PortsButton } from "@/components/ports-dialog";
 import { Tooltip } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
@@ -21,6 +22,7 @@ export function StatusBar({ version }: { version: string | null }) {
         {hostCount === 0 ? tr("No hosts") : tr("{n} host(s)", { n: hostCount })}
       </span>
       <span className="ml-auto" />
+      <PortsButton />
       <Tooltip content={tr("AI activity (Ctrl Shift A)")} side="top">
         <button
           type="button"

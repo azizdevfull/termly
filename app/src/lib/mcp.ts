@@ -229,6 +229,8 @@ export const TOOL_LABELS: Record<string, TextKey> = {
   upload_file: "Upload file",
   restart_service: "Restart service",
   docker_restart: "Restart container",
+  open_tunnel: "Open a tunnel",
+  close_tunnel: "Close a tunnel",
 };
 
 export const toolLabel = (t: string) =>

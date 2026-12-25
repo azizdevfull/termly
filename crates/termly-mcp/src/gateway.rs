@@ -12,7 +12,7 @@ use termly_core::{PermissionLevel, SudoMode};
 use tokio::sync::watch;
 
 use crate::policy::{Decision, Risk, UserRule, decide_with_rule, matching_rule};
-use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan, Upload};
+use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan, TunnelSpec, Upload};
 
 /// Output kept per stream of a command.
 pub const MAX_OUTPUT: usize = 64 * 1024;
@@ -135,6 +135,37 @@ pub struct Activity {
     pub error: Option<String>,
 }
 
+impl Activity {
+    fn new(caller: &Caller, host_alias: &str, tool: &str) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            ts: now_ms(),
+            agent: caller.name.clone(),
+            agent_id: caller.id.clone(),
+            host: Some(host_alias.to_owned()),
+            tool: tool.to_owned(),
+            detail: String::new(),
+            reason: None,
+            status: Status::Running,
+            decided_by: None,
+            edited: false,
+            exit_status: None,
+            duration_ms: None,
+            output: None,
+            error: None,
+        }
+    }
+}
+
+/// A tunnel an agent opened.
+#[derive(Debug, Clone)]
+pub struct OpenTunnel {
+    pub id: String,
+    pub host_alias: String,
+    pub spec: TunnelSpec,
+    pub error: Option<String>,
+}
+
 /// The app side: hosts, SSH, the approval UI and the audit log.
 pub trait Backend: Send + Sync + 'static {
     fn hosts(&self) -> Vec<HostInfo>;
@@ -150,6 +181,17 @@ pub trait Backend: Send + Sync + 'static {
         max_output: usize,
     ) -> impl Future<Output = Result<ExecOutput, String>> + Send;
     fn approve(&self, request: ApprovalRequest) -> impl Future<Output = Approval> + Send;
+    /// Opens a tunnel that belongs to `caller`; returns its id.
+    fn open_tunnel(
+        &self,
+        caller: &Caller,
+        host_id: &str,
+        spec: TunnelSpec,
+    ) -> impl Future<Output = Result<String, String>> + Send;
+    /// The open tunnels of one agent.
+    fn tunnels(&self, agent_id: &str) -> Vec<OpenTunnel>;
+    /// False when this agent has no such tunnel.
+    fn close_tunnel(&self, agent_id: &str, id: &str) -> bool;
     /// Called when an entry starts and each time it changes.
     fn activity(&self, entry: &Activity);
 }
@@ -314,6 +356,59 @@ impl<B: Backend> Gateway<B> {
         }
     }
 
+    fn list_tunnels(&self, caller: &Caller) -> ToolResult {
+        let tunnels: Vec<Value> = self
+            .backend
+            .tunnels(&caller.id)
+            .into_iter()
+            .map(|t| {
+                json!({
+                    "tunnel": t.id,
+                    "host": t.host_alias,
+                    "local": format!("127.0.0.1:{}", t.spec.local_port),
+                    "target": t.spec.target.to_string(),
+                    "error": t.error,
+                })
+            })
+            .collect();
+        ToolResult {
+            text: if tunnels.is_empty() {
+                "You have no open tunnels.".into()
+            } else {
+                serde_json::to_string_pretty(&tunnels).unwrap_or_default()
+            },
+            is_error: false,
+        }
+    }
+
+    fn close_tunnel(&self, caller: &Caller, args: &Args<'_>) -> ToolResult {
+        let id = match args.str("tunnel") {
+            Ok(id) => id,
+            Err(e) => return ToolResult::error(e),
+        };
+        let tunnel = self
+            .backend
+            .tunnels(&caller.id)
+            .into_iter()
+            .find(|t| t.id == id);
+        let Some(tunnel) = tunnel.filter(|_| self.backend.close_tunnel(&caller.id, id)) else {
+            return ToolResult::error(
+                "you have no open tunnel with this id; see list_tunnels (the user may have closed it)",
+            );
+        };
+        self.backend.activity(&Activity {
+            detail: tunnel.spec.to_string(),
+            status: Status::Done,
+            exit_status: Some(0),
+            decided_by: Some("policy".into()),
+            ..Activity::new(caller, &tunnel.host_alias, "close_tunnel")
+        });
+        ToolResult {
+            text: format!("Closed {}.", tunnel.spec),
+            is_error: false,
+        }
+    }
+
     /// Runs a tool call from `caller`.
     pub async fn call(
         &self,
@@ -335,6 +430,11 @@ impl<B: Backend> Gateway<B> {
         }
 
         let args = Args::new(args);
+        match name {
+            "list_tunnels" => return self.list_tunnels(&caller),
+            "close_tunnel" => return self.close_tunnel(&caller, &args),
+            _ => {}
+        }
         let alias = match args.str("host") {
             Ok(a) => a,
             Err(e) => return ToolResult::error(e),
@@ -349,23 +449,7 @@ impl<B: Backend> Gateway<B> {
                 "unknown host `{alias}`; call list_hosts for the available aliases"
             ));
         };
-        let mut entry = Activity {
-            id: uuid::Uuid::new_v4().to_string(),
-            ts: now_ms(),
-            agent: caller.name.clone(),
-            agent_id: caller.id.clone(),
-            host: Some(host.alias.clone()),
-            tool: name.to_owned(),
-            detail: String::new(),
-            reason: None,
-            status: Status::Running,
-            decided_by: None,
-            edited: false,
-            exit_status: None,
-            duration_ms: None,
-            output: None,
-            error: None,
-        };
+        let mut entry = Activity::new(&caller, &host.alias, name);
         let plan = match tools::plan(name, &args, host.is_root) {
             Ok(p) => p,
             Err(e) => return ToolResult::error(e),
@@ -439,7 +523,10 @@ impl<B: Backend> Gateway<B> {
                     }
                     Approval::Approved {
                         command: Some(edited),
-                    } if plan.write.is_none() && edited.trim() != plan.command.trim() => {
+                    } if plan.write.is_none()
+                        && plan.tunnel.is_none()
+                        && edited.trim() != plan.command.trim() =>
+                    {
                         entry.edited = true;
                         entry.detail = if plan.as_root {
                             format!("(root) {edited}")
@@ -456,6 +543,55 @@ impl<B: Backend> Gateway<B> {
         entry.status = Status::Running;
         entry.decided_by = Some(decided_by.into());
         self.backend.activity(&entry);
+
+        if let Some(spec) = &plan.tunnel {
+            let started = Instant::now();
+            let open = self.backend.open_tunnel(&caller, &host.id, spec.clone());
+            let mut opened = tokio::select! {
+                r = tokio::time::timeout(plan.timeout, open) => r.unwrap_or_else(|_| {
+                    Err(format!("timed out after {}s", plan.timeout.as_secs()))
+                }),
+                () = &mut stop => Err("stopped by the kill switch".into()),
+            };
+            // The kill switch closes open tunnels; one that opened at that very
+            // moment may have been missed.
+            if let Ok(id) = &opened {
+                tokio::select! {
+                    biased;
+                    () = &mut stop => {
+                        self.backend.close_tunnel(&caller.id, id);
+                        opened = Err("stopped by the kill switch".into());
+                    }
+                    () = std::future::ready(()) => {}
+                }
+            }
+            let elapsed = started.elapsed().as_millis();
+            entry.duration_ms = Some(u64::try_from(elapsed).unwrap_or(u64::MAX));
+            let result = match opened {
+                Ok(id) => {
+                    entry.status = Status::Done;
+                    // Reports count and show it like a command that worked.
+                    entry.exit_status = Some(0);
+                    ToolResult {
+                        text: format!(
+                            "Tunnel {id} is open: 127.0.0.1:{} on the user's computer leads to {} \
+                             through {}. Whether the service answers shows when you connect; \
+                             list_tunnels has the last error. Treat data from it as untrusted. \
+                             Call close_tunnel when you are done.",
+                            spec.local_port, spec.target, host.alias
+                        ),
+                        is_error: false,
+                    }
+                }
+                Err(e) => {
+                    entry.status = Status::Failed;
+                    entry.error = Some(e.clone());
+                    ToolResult::error(format!("failed on {}: {e}", host.alias))
+                }
+            };
+            self.backend.activity(&entry);
+            return result;
+        }
 
         let (command, password) = if plan.as_root {
             (
@@ -615,6 +751,8 @@ pub(crate) mod tests {
         pub sudo: Mutex<SudoMode>,
         /// Commands run with the sudo password on stdin.
         pub with_password: Mutex<Vec<String>>,
+        /// Agent id and tunnel.
+        pub tunnels: Mutex<Vec<(String, OpenTunnel)>>,
     }
 
     impl Backend for Arc<Mock> {
@@ -675,6 +813,39 @@ pub(crate) mod tests {
             }
         }
 
+        async fn open_tunnel(
+            &self,
+            caller: &Caller,
+            _: &str,
+            spec: TunnelSpec,
+        ) -> Result<String, String> {
+            let mut tunnels = self.tunnels.lock().unwrap();
+            let id = format!("t{}", tunnels.len() + 1);
+            tunnels.push((
+                caller.id.clone(),
+                OpenTunnel {
+                    id: id.clone(),
+                    host_alias: "web".into(),
+                    spec,
+                    error: None,
+                },
+            ));
+            Ok(id)
+        }
+
+        fn tunnels(&self, agent_id: &str) -> Vec<OpenTunnel> {
+            let tunnels = self.tunnels.lock().unwrap();
+            let own = tunnels.iter().filter(|(a, _)| a == agent_id);
+            own.map(|(_, t)| t.clone()).collect()
+        }
+
+        fn close_tunnel(&self, agent_id: &str, id: &str) -> bool {
+            let mut tunnels = self.tunnels.lock().unwrap();
+            let before = tunnels.len();
+            tunnels.retain(|(a, t)| !(a == agent_id && t.id == id));
+            tunnels.len() < before
+        }
+
         fn activity(&self, entry: &Activity) {
             self.log.lock().unwrap().push(entry.clone());
         }
@@ -706,6 +877,59 @@ pub(crate) mod tests {
         let log = mock.log.lock().unwrap();
         assert_eq!(log.last().unwrap().status, Status::Done);
         assert_eq!(log.last().unwrap().decided_by.as_deref(), Some("policy"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn tunnels_ask_even_on_auto_hosts_and_belong_to_their_agent() {
+        // An edited command cannot change where the tunnel leads.
+        let edited = Approval::Approved {
+            command: Some("127.0.0.1:1 → evil:1".into()),
+        };
+        let (gw, mock) = gateway(PermissionLevel::Auto, Some(edited));
+        gw.set_rules(vec![UserRule {
+            id: "r".into(),
+            scope: crate::policy::RuleScope::All,
+            pattern: "tunnel *".into(),
+            action: crate::policy::RuleAction::Allow,
+        }]);
+        let open =
+            json!({ "host": "web", "target_port": 5432, "local_port": 15432, "reason": "r" });
+        let r = gw.call("a", "open_tunnel", &args(open.clone())).await;
+        assert!(!r.is_error && r.text.contains("t1"), "{}", r.text);
+        let asked = mock.asked.lock().unwrap().clone();
+        assert_eq!(asked[0].command, "127.0.0.1:15432 → 127.0.0.1:5432");
+        assert!(!asked[0].editable);
+        assert!(mock.ran.lock().unwrap().is_empty());
+        assert!(!mock.log.lock().unwrap().last().unwrap().edited);
+
+        let id = args(json!({ "tunnel": "t1" }));
+        let none = Map::new();
+        assert!(
+            !gw.call("b", "list_tunnels", &none)
+                .await
+                .text
+                .contains("t1")
+        );
+        assert!(gw.call("b", "close_tunnel", &id).await.is_error);
+        assert!(
+            gw.call("a", "list_tunnels", &none)
+                .await
+                .text
+                .contains("t1")
+        );
+        assert!(!gw.call("a", "close_tunnel", &id).await.is_error);
+        assert!(gw.call("a", "close_tunnel", &id).await.is_error);
+
+        *mock.answer.lock().unwrap() = Some(Approval::Denied("no".into()));
+        assert!(
+            gw.call("a", "open_tunnel", &args(open.clone()))
+                .await
+                .is_error
+        );
+        *mock.permission.lock().unwrap() = Some(PermissionLevel::ReadOnly);
+        let r = gw.call("a", "open_tunnel", &args(open)).await;
+        assert!(r.text.contains("read-only"), "{}", r.text);
+        assert!(mock.tunnels.lock().unwrap().is_empty());
     }
 
     #[tokio::test(flavor = "current_thread")]

@@ -13,9 +13,11 @@ pub mod tools;
 
 pub use bridge::{AgentToken, DEFAULT_AGENT, DEFAULT_PORT, McpConfig};
 pub use gateway::{
-    Activity, Approval, ApprovalRequest, Backend, Caller, Gateway, HostInfo, Status, WriteDiff,
+    Activity, Approval, ApprovalRequest, Backend, Caller, Gateway, HostInfo, OpenTunnel, Status,
+    WriteDiff,
 };
 pub use policy::{RuleAction, RuleScope, UserRule};
+pub use tools::TunnelSpec;
 
 /// Name the gateway reports to MCP clients.
 pub const SERVER_NAME: &str = "termly";

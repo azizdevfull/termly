@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { diffLines } from "diff";
 import {
+  Cable,
   Check,
   FileText,
   Laptop,
@@ -139,6 +140,21 @@ function ApprovalBody({
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
               {tr(
                 "Its content goes to the agent and the AI provider behind it.",
+              )}
+            </p>
+          </div>
+        ) : r.tool === "open_tunnel" ? (
+          <div>
+            <p className="mb-1 text-xs font-medium text-muted-foreground">
+              {tr("Port on this computer → where it leads from the server")}
+            </p>
+            <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[12.5px] break-all">
+              <Cable className="size-4 shrink-0 text-muted-foreground" />
+              {r.command}
+            </p>
+            <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+              {tr(
+                "What goes through it is not shown or asked about again. It stays open until the agent or you close it, in Port forwarding.",
               )}
             </p>
           </div>

@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use termly_core::Target;
+
 use crate::policy::{Risk, ToolKind, classify_command, classify_read, classify_write};
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -18,6 +20,8 @@ pub const MAX_WRITE_BYTES: usize = 512 * 1024;
 pub const MAX_UPLOAD_BYTES: u64 = 25 * 1024 * 1024;
 /// Largest file `upload_file` accepts inline as base64 (decoded size).
 pub const MAX_INLINE_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+/// Enough for the jump hosts on the way, too.
+const TUNNEL_TIMEOUT: Duration = Duration::from_secs(90);
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// Lines `read_file` returns by default and at most.
 const READ_LINES: u64 = 500;
@@ -304,6 +308,50 @@ pub static TOOLS: &[ToolDef] = &[
             })
         },
     },
+    ToolDef {
+        name: "open_tunnel",
+        kind: ToolKind::Mutating,
+        description: "Forwards a port on the user's computer through SSH to a TCP service the \
+            server can reach, like `ssh -L`: e.g. a database that listens only on the server's \
+            127.0.0.1. Then connect a local client to 127.0.0.1:<local_port>. Always needs the \
+            user's approval. The tunnel stays open until close_tunnel; close it when you are done.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "target_port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Port of the service, e.g. 3306" },
+                    "target_host": { "type": "string", "default": "127.0.0.1", "description": "Name or IP address of the service as the server sees it" },
+                    "local_port": { "type": "integer", "minimum": 1024, "maximum": 65535, "description": "Port on the user's computer; a free one if omitted" },
+                    "reason": { "type": "string", "description": REASON_DOC }
+                },
+                "required": ["host", "target_port", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "list_tunnels",
+        kind: ToolKind::ReadOnly,
+        description: "Tunnels you opened with open_tunnel that are still open, with their last \
+            connection error, if any.",
+        schema: || json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+    },
+    ToolDef {
+        name: "close_tunnel",
+        kind: ToolKind::Mutating,
+        description: "Closes a tunnel you opened, and the connections in it. Needs no approval.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "tunnel": { "type": "string", "description": "Tunnel id from open_tunnel or list_tunnels" }
+                },
+                "required": ["tunnel"],
+                "additionalProperties": false
+            })
+        },
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static ToolDef> {
@@ -343,6 +391,8 @@ pub struct Plan {
     pub write: Option<(String, String)>,
     /// For `upload_file`: what is copied where, shown to the user.
     pub upload: Option<Upload>,
+    /// For `open_tunnel`: opened instead of running `command`.
+    pub tunnel: Option<TunnelSpec>,
     /// What user rules match against: the command, or the path for file tools.
     pub subject: String,
     /// Needs the user even where rules or the access level would allow it.
@@ -350,6 +400,19 @@ pub struct Plan {
     /// Runs through `sudo`: the login user is not root and the call needs root.
     /// The gateway wraps `command` after approval, so the user sees it unwrapped.
     pub as_root: bool,
+}
+
+/// A port on this computer that leads to `target` through the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TunnelSpec {
+    pub local_port: u16,
+    pub target: Target,
+}
+
+impl std::fmt::Display for TunnelSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "127.0.0.1:{} → {}", self.local_port, self.target)
+    }
 }
 
 /// An upload as shown in the approval prompt.
@@ -375,6 +438,13 @@ impl<'a> Args<'a> {
     pub fn str(&self, key: &str) -> Result<&'a str, String> {
         self.opt_str(key)?
             .ok_or_else(|| format!("missing required argument `{key}`"))
+    }
+
+    fn required(&self, key: &str) -> Result<(), String> {
+        match self.0.get(key) {
+            None | Some(Value::Null) => Err(format!("missing required argument `{key}`")),
+            Some(_) => Ok(()),
+        }
     }
 
     pub fn opt_str(&self, key: &str) -> Result<Option<&'a str>, String> {
@@ -539,6 +609,7 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
         reason: None,
         write: None,
         upload: None,
+        tunnel: None,
         always_ask: false,
         as_root: false,
     };
@@ -712,6 +783,37 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
             }
         }
         "upload_file" => upload_plan(args)?,
+        "open_tunnel" => {
+            let port = |key, default| -> Result<u16, String> {
+                let n = args.int(key, default, u64::from(u16::MAX))?;
+                u16::try_from(n).map_err(|_| format!("`{key}` is not a port"))
+            };
+            args.required("target_port")?;
+            let target = Target {
+                host: args.opt_str("target_host")?.unwrap_or("127.0.0.1").to_owned(),
+                port: port("target_port", 0)?,
+            };
+            if !target.is_valid() {
+                return Err("`target_host` must be a host name or an IP address".into());
+            }
+            // Picked now, so the user approves the port that will be opened.
+            let local_port = match port("local_port", 0)? {
+                0 => termly_core::tunnel::free_port(target.port)
+                    .ok_or("no free port on the user's computer")?,
+                p if p < 1024 => return Err("`local_port` must be 1024 or higher".into()),
+                p => p,
+            };
+            let spec = TunnelSpec { local_port, target };
+            Plan {
+                // Without the local port, so rules can name the target.
+                subject: format!("tunnel {}", spec.target),
+                timeout: TUNNEL_TIMEOUT,
+                reason: reason(args)?,
+                always_ask: true,
+                tunnel: Some(spec.clone()),
+                ..read(spec.to_string())
+            }
+        }
         "restart_service" => {
             let service = args.str("service")?;
             unit_name("service", service)?;
@@ -824,6 +926,7 @@ fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
         },
         reason: reason(args)?,
         write: None,
+        tunnel: None,
         upload: Some(Upload {
             path: path.to_owned(),
             source,
@@ -937,6 +1040,28 @@ mod tests {
         assert!(p.command.contains("cat > '/srv/app/.env'"));
         assert!(p.command.contains("termly-bak-"));
         assert_eq!(p.write, Some(("/srv/app/.env".into(), "A=1\n".into())));
+    }
+
+    #[test]
+    fn tunnels_are_checked_and_always_ask() {
+        let a = args(json!({ "host": "h", "target_port": 3306, "reason": "r" }));
+        let p = plan("open_tunnel", &Args::new(&a), false).unwrap();
+        assert!(p.always_ask && !p.as_root);
+        assert_eq!(p.subject, "tunnel 127.0.0.1:3306");
+        let spec = p.tunnel.unwrap();
+        assert!(spec.local_port >= 1024);
+        assert_eq!(p.command, spec.to_string());
+
+        for bad in [
+            json!({ "host": "h", "reason": "r" }),
+            json!({ "host": "h", "target_port": 3306 }),
+            json!({ "host": "h", "target_port": 70000, "reason": "r" }),
+            json!({ "host": "h", "target_port": 1, "local_port": 80, "reason": "r" }),
+            json!({ "host": "h", "target_port": 1, "target_host": "a → b", "reason": "r" }),
+        ] {
+            let a = args(bad);
+            assert!(plan("open_tunnel", &Args::new(&a), true).is_err(), "{a:?}");
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 use termly_core::ssh::{self, ConnectRequest, Credentials, KnownHosts, TestOutcome};
 use termly_core::{
     AuthMethod, Host, HostStore, PermissionLevel, SecretKind, SecretStore, SudoMode, secret_key,
@@ -100,8 +100,11 @@ pub fn hosts_list(state: State<'_, AppState>) -> Vec<HostView> {
 
 #[tauri::command]
 pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<HostView> {
+    let id = input.id.unwrap_or_else(termly_core::new_host_id);
     let host = Host {
-        id: input.id.unwrap_or_else(termly_core::new_host_id),
+        // The host editor does not show port forwards; keep them.
+        forwards: state.hosts.get(&id).map_or_else(Vec::new, |h| h.forwards),
+        id,
         alias: input.alias.trim().to_owned(),
         address: input.address.trim().to_owned(),
         port: input.port,
@@ -165,8 +168,9 @@ pub fn host_save(state: State<'_, AppState>, input: HostInput) -> CmdResult<Host
 }
 
 #[tauri::command]
-pub fn host_delete(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub fn host_delete(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.hosts.delete(&id).map_err(|e| e.to_string())?;
+    crate::tunnels::close_host(&app, &id);
     // The host is gone either way; a stale keychain entry is only clutter.
     for kind in [
         SecretKind::Password,

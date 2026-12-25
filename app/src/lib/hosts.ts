@@ -12,6 +12,15 @@ export type AuthMethod =
   | { kind: "private-key"; path: string }
   | { kind: "agent" };
 
+/** A saved port forward. */
+export interface Forward {
+  id: string;
+  name: string;
+  localPort: number;
+  /** Where it leads, as the server sees it; null for a SOCKS5 proxy. */
+  target: { host: string; port: number } | null;
+}
+
 export interface Host {
   id: string;
   alias: string;
@@ -26,6 +35,8 @@ export interface Host {
   /** Id of the saved host to connect through first. */
   jump?: string | null;
   sudo?: SudoMode;
+  /** Absent when there are none. */
+  forwards?: Forward[];
   hasPassword: boolean;
   hasPassphrase: boolean;
   hasSudoPassword: boolean;

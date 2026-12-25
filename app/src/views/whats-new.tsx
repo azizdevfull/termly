@@ -17,6 +17,7 @@ import {
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
+import { useTunnels } from "@/lib/tunnels";
 import { useSnippets } from "@/lib/snippets";
 import { useTabs, type TerminalTab } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
@@ -65,6 +66,10 @@ const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
   snippets: {
     label: "Open snippets",
     run: () => useSnippets.getState().openDialog(true),
+  },
+  ports: {
+    label: "Open port forwarding",
+    run: () => useTunnels.getState().openDialog(null),
   },
   support: { label: "Support Termly", run: openSupport },
   settings: { label: "Open settings", run: openSettings },

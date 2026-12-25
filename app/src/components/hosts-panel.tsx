@@ -1,5 +1,6 @@
 import { useMemo, useState, type DragEvent } from "react";
 import {
+  Cable,
   ChevronRight,
   FileDown,
   Folder,
@@ -45,6 +46,7 @@ import {
 import { authLabel, useHosts, type Host } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useTabs } from "@/lib/tabs";
+import { useTunnels } from "@/lib/tunnels";
 import { cn } from "@/lib/utils";
 import { tr, trError, trRich } from "@/lib/i18n";
 
@@ -244,6 +246,11 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => useTabs.getState().openFiles(host)}>
           <FolderTree /> {tr("Browse files")}
+        </ContextMenuItem>
+        <ContextMenuItem
+          onSelect={() => useTunnels.getState().openDialog(host.id)}
+        >
+          <Cable /> {tr("Port forwarding…")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host, true)}>
           <Plug /> {tr("Test connection")}

@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 
 use russh::client::{self, AuthResult, Handle};
 use russh::keys::{self, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{ChannelMsg, ChannelWriteHalf, Disconnect};
+use russh::{ChannelMsg, ChannelOpenFailure, ChannelStream, ChannelWriteHalf, Disconnect};
 use serde::Serialize;
+
+use crate::host::Target;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const EXEC_TIMEOUT: Duration = Duration::from_secs(6);
@@ -360,7 +362,49 @@ pub struct ExecOutput {
     pub truncated: bool,
 }
 
+/// Why the server did not connect a forwarded port.
+pub enum TcpOpenError {
+    /// The server answered, but would not or could not connect.
+    Refused(ChannelOpenFailure),
+    /// The SSH connection itself failed.
+    Lost(String),
+}
+
+impl TcpOpenError {
+    pub fn message(&self, target: &Target) -> String {
+        match self {
+            Self::Refused(ChannelOpenFailure::AdministrativelyProhibited) => {
+                "the server does not allow port forwarding (AllowTcpForwarding in sshd_config)"
+                    .into()
+            }
+            Self::Refused(_) => format!("the server could not connect to {target}"),
+            Self::Lost(why) => format!("the connection was lost: {why}"),
+        }
+    }
+}
+
 impl Connection {
+    /// Asks the server to connect to `target` for the local client `from`.
+    pub async fn open_tcp(
+        &self,
+        target: &Target,
+        from: std::net::SocketAddr,
+    ) -> Result<ChannelStream<client::Msg>, TcpOpenError> {
+        self.handle
+            .channel_open_direct_tcpip(
+                target.host.as_str(),
+                u32::from(target.port),
+                from.ip().to_string(),
+                u32::from(from.port()),
+            )
+            .await
+            .map(russh::Channel::into_stream)
+            .map_err(|e| match e {
+                russh::Error::ChannelOpenFailure(why) => TcpOpenError::Refused(why),
+                other => TcpOpenError::Lost(other.to_string()),
+            })
+    }
+
     /// The server or network dropped the connection.
     pub fn is_closed(&self) -> bool {
         self.handle.is_closed() || self._jump.as_ref().is_some_and(|j| j.is_closed())
@@ -486,6 +530,9 @@ async fn connect_inner(req: ConnectRequest, interactive: bool) -> Result<Connect
             keepalive_max: 3,
             // Keystrokes are tiny packets; Nagle would hold each one back.
             nodelay: true,
+            // A forwarded client that stops reading (a paused download) holds up
+            // the whole connection once its buffer is full, so give it room.
+            channel_buffer_size: 1024,
             ..Default::default()
         }
     } else {
@@ -1101,7 +1148,7 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
     type PendingExec = (String, Vec<u8>);
 
     #[derive(Clone, Default)]
-    struct Echo {
+    pub(crate) struct Echo {
         sizes: Arc<Mutex<Vec<(u32, u32)>>>,
         /// Set by an exec request: input is collected and echoed on EOF.
         exec: Arc<Mutex<Option<PendingExec>>>,
@@ -1131,14 +1178,15 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
             reply: server::ChannelOpenHandle,
             _: &mut Session,
         ) -> Result<(), Self::Error> {
-            let target = format!("{host}:{port}");
+            let Ok(mut tcp) = tokio::net::TcpStream::connect(format!("{host}:{port}")).await else {
+                reply.reject(ChannelOpenFailure::ConnectFailed).await;
+                return Ok(());
+            };
             self.forwarded.lock().unwrap().push(channel.id());
             reply.accept().await;
             tokio::spawn(async move {
-                if let Ok(mut tcp) = tokio::net::TcpStream::connect(target).await {
-                    let mut stream = channel.into_stream();
-                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
-                }
+                let mut stream = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
             });
             Ok(())
         }
@@ -1246,7 +1294,7 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
     }
 
     /// Starts an echo server for one connection; returns its port and key fingerprint.
-    async fn listen(echo: Echo) -> (u16, String) {
+    pub(crate) async fn listen(echo: Echo) -> (u16, String) {
         let host_key = keys::decode_secret_key(HOST_KEY, None).unwrap();
         let fp = fingerprint(host_key.public_key());
         let config = Arc::new(server::Config {
@@ -1281,9 +1329,26 @@ kloFqt8H+5RArjwQsag4AAAACXRlc3QtaG9zdAECAwQ=
         }
     }
 
+    impl Connection {
+        /// Ends the connection and waits until it counts as closed.
+        pub(crate) async fn disconnect(&self) {
+            let _ = self
+                .handle
+                .disconnect(Disconnect::ByApplication, "", "en")
+                .await;
+            while !self.is_closed() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    }
+
     /// Starts the echo server and connects to it.
-    async fn serve(echo: Echo, dir: &Path) -> Connection {
+    pub(crate) async fn serve(echo: Echo, dir: &Path) -> Connection {
         let (port, fp) = listen(echo).await;
+        connect_to(port, fp, dir).await
+    }
+
+    pub(crate) async fn connect_to(port: u16, fp: String, dir: &Path) -> Connection {
         let req = request(port, Some(fp), dir);
         let conn = connect(req, true).await.unwrap_or_else(|o| panic!("{o:?}"));
         assert_eq!(conn.auth_method, "password");

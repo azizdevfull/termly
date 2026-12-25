@@ -12,17 +12,18 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
-use termly_core::{SecretKind, SudoMode, secret_key};
+use termly_core::{Forward, SecretKind, SudoMode, secret_key};
 use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
 use termly_mcp::policy::MAX_RULES;
 use termly_mcp::{
-    Activity, AgentToken, Approval, ApprovalRequest, Backend, Gateway, HostInfo, McpConfig, Status,
-    UserRule,
+    Activity, AgentToken, Approval, ApprovalRequest, Backend, Caller, Gateway, HostInfo, McpConfig,
+    OpenTunnel, Status, TunnelSpec, UserRule,
 };
 use tokio::sync::oneshot;
 
 use crate::hosts::{AppState, connect_request};
+use crate::tunnels::{self, OpenError};
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const IDLE_CONNECTION: Duration = Duration::from_secs(5 * 60);
@@ -47,7 +48,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn describe(alias: &str, outcome: TestOutcome) -> String {
+pub fn describe(alias: &str, outcome: TestOutcome) -> String {
     match outcome {
         TestOutcome::UnknownHostKey { .. } => format!(
             "the host key of {alias} is not trusted yet; ask the user to open a terminal to it in Termly once and accept the fingerprint"
@@ -329,6 +330,62 @@ impl Backend for AppBackend {
         answer
     }
 
+    async fn open_tunnel(
+        &self,
+        caller: &Caller,
+        host_id: &str,
+        spec: TunnelSpec,
+    ) -> Result<String, String> {
+        let id = termly_core::new_host_id();
+        let forward = Forward {
+            id: id.clone(),
+            name: String::new(),
+            local_port: spec.local_port,
+            target: Some(spec.target),
+        };
+        let alias = {
+            let state = self.app.state::<AppState>();
+            state
+                .hosts
+                .get(host_id)
+                .ok_or("the host was removed")?
+                .alias
+        };
+        let agent = Some(caller.clone());
+        tunnels::open(&self.app, host_id, forward, agent, (None, false))
+            .await
+            .map_err(|e| match e {
+                OpenError::PortBusy { port, free, .. } => {
+                    let hint = free.map_or_else(String::new, |f| format!("; {f} is free"));
+                    format!("port {port} is not available on the user's computer{hint}")
+                }
+                OpenError::Connect(outcome) => describe(&alias, outcome),
+            })?;
+        Ok(id)
+    }
+
+    fn tunnels(&self, agent_id: &str) -> Vec<OpenTunnel> {
+        let state = self.app.state::<AppState>();
+        tunnels::of_agent(&self.app, agent_id)
+            .into_iter()
+            .filter_map(|t| {
+                Some(OpenTunnel {
+                    id: t.forward.id,
+                    host_alias: state.hosts.get(&t.host_id)?.alias,
+                    spec: TunnelSpec {
+                        local_port: t.forward.local_port,
+                        target: t.forward.target?,
+                    },
+                    error: t.error,
+                })
+            })
+            .collect()
+    }
+
+    fn close_tunnel(&self, agent_id: &str, id: &str) -> bool {
+        tunnels::close_own(&self.app, agent_id, id)
+    }
+
     fn activity(&self, entry: &Activity) {
         let _ = self.app.emit(EVENT_ACTIVITY, entry);
         if matches!(entry.status, Status::Done | Status::Failed | Status::Denied) {
@@ -397,6 +454,7 @@ impl McpState {
     fn stop_agent(&self, agent_id: &str, why: &str) {
         self.gateway.kill_agent(agent_id);
         self.gateway.backend().deny_pending_of(agent_id, why);
+        tunnels::close_agents(&self.gateway.backend().app, Some(agent_id));
     }
 
     async fn start(&self) {
@@ -473,6 +531,7 @@ impl McpState {
             .backend()
             .deny_all_pending("agent access was turned off");
         self.gateway.backend().close_all();
+        tunnels::close_agents(&self.gateway.backend().app, None);
     }
 
     /// Starts the server if it was on last time, and prunes idle SSH connections.

@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
+import { PortsDialog } from "@/components/ports-dialog";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { SnippetsDialog } from "@/components/snippets-dialog";
 import { SupportDialog } from "@/components/support-dialog";
@@ -23,6 +24,7 @@ import { useMcp } from "@/lib/mcp";
 import { handleShortcut } from "@/lib/shortcuts";
 import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
+import { useTunnels } from "@/lib/tunnels";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { FilesView } from "@/views/files-view";
@@ -54,6 +56,8 @@ export function App() {
   }, []);
 
   useEffect(() => useMcp.getState().init(), []);
+
+  useEffect(() => useTunnels.getState().init(), []);
 
   useEffect(() => {
     useHosts
@@ -152,6 +156,7 @@ export function App() {
       <AskDialog />
       <SettingsDialog theme={theme} />
       <SnippetsDialog />
+      <PortsDialog />
       <SupportDialog />
       <Toaster
         theme={theme}

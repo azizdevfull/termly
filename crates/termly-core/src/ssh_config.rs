@@ -1,12 +1,13 @@
 //! Reads concrete hosts out of an OpenSSH client config (`~/.ssh/config`).
 //!
 //! Supported: `Host` blocks with `HostName`, `User`, `Port`, `IdentityFile`,
-//! `ProxyJump` to another imported alias, and defaults from a `Host *` block. Wildcard patterns, negations and
-//! `Match` blocks are skipped; `Include` is not followed.
+//! `LocalForward`, `DynamicForward`, `ProxyJump` to another imported alias, and
+//! defaults from a `Host *` block. Wildcard patterns, negations and `Match`
+//! blocks are skipped; `Include` is not followed.
 
 use std::path::Path;
 
-use crate::host::{AuthMethod, Host, PermissionLevel};
+use crate::host::{AuthMethod, Forward, Host, PermissionLevel, Target};
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Options {
@@ -15,6 +16,8 @@ struct Options {
     port: Option<String>,
     identity_file: Option<String>,
     proxy_jump: Option<String>,
+    /// Local port and target of each forward; no target for SOCKS.
+    forwards: Vec<(u16, Option<Target>)>,
 }
 
 impl Options {
@@ -26,6 +29,15 @@ impl Options {
             "port" => &mut self.port,
             "identityfile" => &mut self.identity_file,
             "proxyjump" => &mut self.proxy_jump,
+            // These add up instead.
+            "localforward" => {
+                self.forwards.extend(local_forward(value));
+                return;
+            }
+            "dynamicforward" => {
+                self.forwards.extend(listen_port(value).map(|p| (p, None)));
+                return;
+            }
             _ => return,
         };
         if slot.is_none() {
@@ -131,6 +143,29 @@ pub fn parse(
     out
 }
 
+/// The port of `[address:]port`. The address is dropped: Termly only opens
+/// ports on this computer itself.
+fn listen_port(listen: &str) -> Option<u16> {
+    let port = listen.rsplit(':').next()?;
+    port.parse().ok().filter(|p| *p != 0)
+}
+
+/// `[address:]port host:port`. Unix sockets are not supported.
+fn local_forward(value: &str) -> Option<(u16, Option<Target>)> {
+    let (listen, to) = value.split_once(char::is_whitespace)?;
+    let (host, port) = to.trim().rsplit_once(':')?;
+    let target = Target {
+        host: host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned(),
+        port: port.parse().ok()?,
+    };
+    target
+        .is_valid()
+        .then_some((listen_port(listen)?, Some(target)))
+}
+
 fn split_kv(line: &str) -> Option<(&str, &str)> {
     let idx = line.find(|c: char| c.is_whitespace() || c == '=')?;
     let (key, rest) = line.split_at(idx);
@@ -181,6 +216,17 @@ fn to_host(
         folder: None,
         jump: None,
         sudo: crate::SudoMode::default(),
+        forwards: opts
+            .forwards
+            .iter()
+            .chain(&defaults.forwards)
+            .map(|(local_port, target)| Forward {
+                id: new_id(),
+                name: String::new(),
+                local_port: *local_port,
+                target: target.clone(),
+            })
+            .collect(),
     };
     host.validate().map_err(|e| e.to_string())?;
     Ok(host)
@@ -232,6 +278,30 @@ mod tests {
         assert_eq!(id("db").jump.as_deref(), Some(id("bastion").id.as_str()));
         assert_eq!(id("web").jump, None);
         assert_eq!(id("bastion").jump, None);
+    }
+
+    #[test]
+    fn port_forwards_are_read() {
+        let cfg = run(
+            "Host db\n  LocalForward 3307 127.0.0.1:3306\n  LocalForward *:5433 [::1]:5432\n  \
+             LocalForward /tmp/a.sock /tmp/b.sock\n  LocalForward 80\n  DynamicForward localhost:1080\n",
+        );
+        let got: Vec<_> = cfg.hosts[0]
+            .forwards
+            .iter()
+            .map(|f| {
+                let to = f.target.as_ref().map(ToString::to_string);
+                (f.local_port, to.unwrap_or_default())
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (3307, "127.0.0.1:3306".to_owned()),
+                (5433, "[::1]:5432".to_owned()),
+                (1080, String::new())
+            ]
+        );
     }
 
     #[test]

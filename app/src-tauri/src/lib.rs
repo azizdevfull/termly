@@ -7,6 +7,7 @@ mod secrets;
 mod sessions;
 mod settings;
 mod telegram;
+mod tunnels;
 mod unlock;
 mod wsl;
 
@@ -52,6 +53,7 @@ pub fn run() {
             app.manage(app_settings);
             app.manage(sessions::Sessions::default());
             app.manage(files::Files::default());
+            app.manage(tunnels::Tunnels::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
                 secrets: Box::new(secrets::KeychainSecrets::open(
@@ -79,6 +81,11 @@ pub fn run() {
             sessions::session_write,
             sessions::session_resize,
             sessions::session_close,
+            tunnels::tunnels_list,
+            tunnels::tunnel_open,
+            tunnels::tunnel_close,
+            tunnels::forward_save,
+            tunnels::forward_delete,
             files::sftp_open,
             files::sftp_close,
             files::sftp_list,

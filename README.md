@@ -60,8 +60,9 @@ in between:
 
 Tools: `list_hosts`, `system_overview`, `disk_usage`, `processes`,
 `service_status`, `read_logs`, `read_file`, `network`, `http_check`,
-`docker_ps`, `docker_logs` (read-only), and `run_command`, `write_file`,
-`upload_file`, `restart_service`, `docker_restart` (change things).
+`docker_ps`, `docker_logs`, `list_tunnels` (read-only), and `run_command`, `write_file`,
+`upload_file`, `restart_service`, `docker_restart`, `open_tunnel`,
+`close_tunnel` (change things).
 
 Changes on `ask` hosts wait for your approval; you can edit a command or see a
 diff first. Risky commands (`rm`, `reboot`, `kill`, firewall, `DROP TABLE`, …)
@@ -76,6 +77,13 @@ flight. Each agent can be turned off, given a new token or removed on its own.
 Blocked commands stay blocked, read-only hosts stay read-only, and allow rules
 never match chained commands (`a; b`, `$(…)`, pipes). Reading files that may
 hold secrets and uploading files from this computer always ask.
+
+**Tunnels.** `open_tunnel` forwards a port on this computer to a service the
+server can reach, so an agent can use, say, a database client that runs here.
+It always asks, even on `auto` hosts and whatever the rules say, because Termly
+cannot check what goes through the tunnel; read-only hosts refuse it. An agent
+sees and closes only its own tunnels. They close with **Stop all**, and when
+the agent is turned off or removed.
 
 **Root.** When the login user is not root, agents pass `as_root` to
 `run_command`, `read_file`, `write_file` or `upload_file`, and the Docker and
@@ -100,6 +108,18 @@ through Telegram's servers.
 **Touch ID / Windows Hello.** "Require Touch ID (Windows Hello) for saved
 passwords" in Settings asks you to confirm before Termly uses a saved password,
 key passphrase or sudo password; one confirmation lasts 15 minutes.
+
+## Port forwarding
+
+Right-click a host → **Port forwarding** to reach a service only the server can
+see (`ssh -L`), such as MySQL on its `127.0.0.1:3306`, from a port on this
+computer, or to open a SOCKS5 proxy through the server (`ssh -D`). Forwards are
+saved with the host and turned on with one click; `LocalForward` and
+`DynamicForward` are imported from `~/.ssh/config`. Ports open on `127.0.0.1`
+only, so other machines on your network cannot use them, but any program on this
+computer can. If the SSH connection drops, the port stays open and Termly
+reconnects when a program uses it. Remote forwarding (`ssh -R`) is not
+supported yet.
 
 ## Files (SFTP)
 

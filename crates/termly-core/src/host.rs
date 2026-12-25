@@ -41,6 +41,47 @@ pub enum AuthMethod {
     Agent,
 }
 
+/// Where a forwarded port leads, as seen from the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Target {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Target {
+    pub fn is_valid(&self) -> bool {
+        self.port != 0
+            && (1..=253).contains(&self.host.len())
+            && self
+                .host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'))
+    }
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.host.contains(':') {
+            write!(f, "[{}]:{}", self.host, self.port)
+        } else {
+            write!(f, "{}:{}", self.host, self.port)
+        }
+    }
+}
+
+/// A saved port forward: a port on this computer that leads through the host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Forward {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub local_port: u16,
+    /// `None` is a SOCKS5 proxy: each client names its own target.
+    #[serde(default)]
+    pub target: Option<Target>,
+}
+
 /// A server the user manages. Agents see only the alias, tags and status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Host {
@@ -64,6 +105,9 @@ pub struct Host {
     /// Where `sudo` gets its password for agents' root commands.
     #[serde(default)]
     pub sudo: SudoMode,
+    /// Saved port forwards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forwards: Vec<Forward>,
 }
 
 /// Longest folder name, in characters.
@@ -100,6 +144,12 @@ pub enum HostError {
     SelfJump,
     #[error("sudo can use the login password only on hosts that log in with a password")]
     SudoWithoutLoginPassword,
+    #[error("the local port must be from 1 to 65535")]
+    ForwardPort,
+    #[error("{0:?} is not a valid target for a forwarded port")]
+    ForwardTarget(String),
+    #[error("the name can be at most {MAX_FOLDER_LEN} characters without line breaks")]
+    ForwardName,
 }
 
 impl Host {
@@ -137,6 +187,17 @@ impl Host {
         if self.sudo == SudoMode::LoginPassword && self.auth != AuthMethod::Password {
             return Err(HostError::SudoWithoutLoginPassword);
         }
+        for f in &self.forwards {
+            if f.local_port == 0 {
+                return Err(HostError::ForwardPort);
+            }
+            if let Some(t) = f.target.as_ref().filter(|t| !t.is_valid()) {
+                return Err(HostError::ForwardTarget(t.to_string()));
+            }
+            if !f.name.is_empty() && !folder_ok(&f.name) {
+                return Err(HostError::ForwardName);
+            }
+        }
         Ok(())
     }
 }
@@ -158,6 +219,19 @@ mod tests {
             folder: None,
             jump: None,
             sudo: SudoMode::default(),
+            forwards: vec![],
+        }
+    }
+
+    fn forward(local_port: u16, target: &str) -> Forward {
+        Forward {
+            id: "f1".into(),
+            name: String::new(),
+            local_port,
+            target: Some(Target {
+                host: target.into(),
+                port: 3306,
+            }),
         }
     }
 
@@ -230,6 +304,20 @@ mod tests {
                     ..host()
                 },
                 HostError::SudoWithoutLoginPassword,
+            ),
+            (
+                Host {
+                    forwards: vec![forward(0, "db")],
+                    ..host()
+                },
+                HostError::ForwardPort,
+            ),
+            (
+                Host {
+                    forwards: vec![forward(3307, "a b")],
+                    ..host()
+                },
+                HostError::ForwardTarget("a b:3306".into()),
             ),
         ];
         for (h, expected) in cases {

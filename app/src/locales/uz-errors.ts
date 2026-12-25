@@ -103,6 +103,35 @@ export const uzErrors: [en: string, uz: string][] = [
   ["key {0}", "kalit {0}"],
   ["password", "parol"],
 
+  // Port forwarding
+  [
+    "the server does not allow port forwarding (AllowTcpForwarding in sshd_config)",
+    "server port yoʻnaltirishga ruxsat bermaydi (sshd_configʼdagi AllowTcpForwarding)",
+  ],
+  ["the server could not connect to {0}", "server {0} manziliga ulana olmadi"],
+  ["the connection was lost: {0}", "ulanish uzildi: {0}"],
+  [
+    "the local port must be from 1 to 65535",
+    "lokal port 1 dan 65535 gacha boʻlishi kerak",
+  ],
+  [
+    "{0} is not a valid target for a forwarded port",
+    "{0} yoʻnaltirilgan port uchun yaroqli manzil emas",
+  ],
+  [
+    "the name can be at most {0} characters without line breaks",
+    "nom koʻpi bilan {0} ta belgi boʻlishi va yangi qatorsiz yozilishi kerak",
+  ],
+  ["this port forward no longer exists", "bu yoʻnaltirilgan port endi yoʻq"],
+  [
+    "port {0} is not available on the user's computer; {1} is free",
+    "kompyuteringizda {0}-port band; {1} boʻsh",
+  ],
+  [
+    "port {0} is not available on the user's computer",
+    "kompyuteringizda {0}-port band",
+  ],
+
   // Files
   [
     "The connection was lost. Reconnect to go on.",

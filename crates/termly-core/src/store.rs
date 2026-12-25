@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::host::{Host, HostError};
+use crate::host::{Forward, Host, HostError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -105,6 +105,34 @@ impl HostStore {
             *hosts = next;
         }
         Ok(changed)
+    }
+
+    /// Adds a port forward to a host, or replaces the one with the same id.
+    pub fn save_forward(&self, host_id: &str, forward: Forward) -> Result<()> {
+        self.edit(host_id, |h| {
+            match h.forwards.iter_mut().find(|f| f.id == forward.id) {
+                Some(slot) => *slot = forward,
+                None => h.forwards.push(forward),
+            }
+        })
+    }
+
+    pub fn delete_forward(&self, host_id: &str, id: &str) -> Result<()> {
+        self.edit(host_id, |h| h.forwards.retain(|f| f.id != id))
+    }
+
+    fn edit(&self, id: &str, change: impl FnOnce(&mut Host)) -> Result<()> {
+        let mut hosts = self.lock();
+        let mut next = hosts.clone();
+        let host = next
+            .iter_mut()
+            .find(|h| h.id == id)
+            .ok_or(StoreError::NotFound)?;
+        change(host);
+        host.validate()?;
+        write_atomic(&self.path, &next)?;
+        *hosts = next;
+        Ok(())
     }
 
     pub fn delete(&self, id: &str) -> Result<Host> {
@@ -245,6 +273,7 @@ mod tests {
             folder: None,
             jump: None,
             sudo: crate::SudoMode::default(),
+            forwards: vec![],
         }
     }
 
@@ -268,6 +297,34 @@ mod tests {
             store.get("b").unwrap().folder.as_deref(),
             Some("Production")
         );
+    }
+
+    #[test]
+    fn forwards_are_saved_replaced_and_deleted() {
+        let (dir, store) = temp_store();
+        store.save(host("a", "web")).unwrap();
+        let mut f = Forward {
+            id: "f".into(),
+            name: "MySQL".into(),
+            local_port: 3307,
+            target: Some(crate::Target {
+                host: "127.0.0.1".into(),
+                port: 3306,
+            }),
+        };
+        store.save_forward("a", f.clone()).unwrap();
+        f.local_port = 3308;
+        store.save_forward("a", f.clone()).unwrap();
+        let reopened = HostStore::open(dir.path().join("hosts.json")).unwrap();
+        assert_eq!(reopened.get("a").unwrap().forwards, vec![f.clone()]);
+        assert!(matches!(
+            store.save_forward("nope", f.clone()),
+            Err(StoreError::NotFound)
+        ));
+        f.local_port = 0;
+        assert!(store.save_forward("a", f).is_err());
+        store.delete_forward("a", "f").unwrap();
+        assert!(store.get("a").unwrap().forwards.is_empty());
     }
 
     fn temp_store() -> (tempfile::TempDir, HostStore) {

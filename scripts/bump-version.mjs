@@ -28,5 +28,5 @@ if (next === text && !text.includes(`version = "${version}"`)) {
 writeFileSync(cargo, next);
 execSync("cargo update --workspace", { stdio: "inherit" });
 
-console.log(`\nVersion set to ${version}. Add a "## ${version} — <date>" section to CHANGELOG.md, commit, then:`);
+console.log(`\nVersion set to ${version}. Add a "## ${version} — <date>" section to CHANGELOG.md (and its Uzbek text to CHANGELOG.uz.md), commit, then:`);
 console.log(`  git tag v${version} && git push origin main v${version}`);

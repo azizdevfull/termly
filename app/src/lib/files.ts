@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import type { OpenFailure } from "@/lib/sessions";
-import { dateLocale, tr } from "@/lib/i18n";
+import { dateLocale, dayMonth, tr } from "@/lib/i18n";
 
 export interface Entry {
   name: string;
@@ -234,8 +234,7 @@ export function formatDate(secs: number | null): string {
   const d = new Date(secs * 1000);
   const sameYear = d.getFullYear() === new Date().getFullYear();
   return d.toLocaleString(dateLocale(), {
-    month: "short",
-    day: "numeric",
+    ...dayMonth(),
     ...(sameYear
       ? { hour: "2-digit", minute: "2-digit" }
       : { year: "numeric" }),

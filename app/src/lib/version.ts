@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import { CHANGELOG, plain } from "@/lib/changelog";
+import { CHANGELOG, changesOf, plain } from "@/lib/changelog";
 import { useTabs } from "@/lib/tabs";
 import { tr } from "@/lib/i18n";
 
@@ -20,8 +20,8 @@ export function useAppVersion(): string | null {
         try {
           const last = localStorage.getItem(LAST_KEY);
           if (last && last !== v) {
-            const changes =
-              CHANGELOG.find((r) => r.version === v)?.changes ?? [];
+            const release = CHANGELOG.find((r) => r.version === v);
+            const changes = release ? changesOf(release) : [];
             toast.success(tr("Termly updated to {version}", { version: v }), {
               description: changes
                 .slice(0, 4)

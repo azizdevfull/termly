@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Kbd } from "@/components/ui/misc";
 import {
   CHANGELOG,
+  changesOf,
   segments,
   type Change,
   type ChangeKind,
@@ -20,7 +21,7 @@ import { useSnippets } from "@/lib/snippets";
 import { useTabs, type TerminalTab } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
-import { dateLocale, tr, type TextKey } from "@/lib/i18n";
+import { dateLocale, dayMonth, tr, type TextKey } from "@/lib/i18n";
 
 /** The terminal tab a "Try it" works on: the active one, else the newest. */
 function terminalTab(minPanes = 1): TerminalTab | undefined {
@@ -99,8 +100,7 @@ function formatDate(date: string): string {
   if (Number.isNaN(d.getTime())) return date;
   return d.toLocaleDateString(dateLocale(), {
     year: "numeric",
-    month: "short",
-    day: "numeric",
+    ...dayMonth(),
   });
 }
 
@@ -180,7 +180,7 @@ function ReleaseEntry({
   current: boolean;
   latest: boolean;
 }) {
-  const changes = [...release.changes].sort(
+  const changes = [...changesOf(release)].sort(
     (a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind),
   );
   return (

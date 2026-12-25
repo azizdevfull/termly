@@ -1,4 +1,6 @@
 import raw from "../../../CHANGELOG.md?raw";
+import rawUz from "../../../CHANGELOG.uz.md?raw";
+import { isUz } from "@/lib/i18n";
 
 export type ChangeKind = "new" | "improved" | "fixed";
 
@@ -54,6 +56,12 @@ export function parseChangelog(md: string): Release[] {
 }
 
 export const CHANGELOG: Release[] = parseChangelog(raw);
+
+const UZ = new Map(parseChangelog(rawUz).map((r) => [r.version, r.changes]));
+
+/** A release's changes in the current language; English when untranslated. */
+export const changesOf = (r: Release): Change[] =>
+  (isUz() && UZ.get(r.version)) || r.changes;
 
 export type Segment =
   | { type: "text" | "bold" | "code"; value: string }

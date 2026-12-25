@@ -34,7 +34,7 @@ function initialLang(): Lang {
  */
 export const useLang = create<{ lang: Lang }>(() => ({ lang: initialLang() }));
 
-const isUz = () => useLang.getState().lang === "uz";
+export const isUz = () => useLang.getState().lang === "uz";
 
 /** Tells the document and the backend (tray, notifications, bot). */
 export async function syncLang(): Promise<void> {
@@ -80,9 +80,19 @@ export function trRich(
 export const trKnown = (text: string): string =>
   text in uz ? tr(text as TextKey) : text;
 
-/** For `toLocaleString`: the system's own format in English. */
+/**
+ * For `toLocaleString`: the system's own format in English. Browsers lack
+ * Uzbek month names (they show "M12"), so Uzbek dates are all digits, in the
+ * same order and with the same dots as Russian ones: 25.12.2026.
+ */
 export const dateLocale = (): string | undefined =>
-  isUz() ? "uz-Latn-UZ" : undefined;
+  isUz() ? "ru-RU" : undefined;
+
+/** Day and month for `toLocaleString`, to go with `dateLocale`. */
+export const dayMonth = (): Intl.DateTimeFormatOptions =>
+  isUz()
+    ? { month: "2-digit", day: "2-digit" }
+    : { month: "short", day: "numeric" };
 
 /** Lower case with all apostrophes alike, so `o'chirish` finds `oʻchirish`. */
 export const fold = (text: string): string =>

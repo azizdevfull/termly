@@ -8,6 +8,18 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.14.0 — 2026-12-25
+
+### New
+
+- **Edit files in place.** Double-click a text file in the file manager (or press `Enter`, or right-click and choose Edit) to open it in a tab, on a server or on this computer. Syntax highlighting for about 20 languages, search with `Ctrl+F`, and `Ctrl+S` to save. For UTF-8 text up to 2 MB.
+- **No silent overwrites.** If the file changed on the server while you were editing, Termly shows the difference and lets you choose. If the connection drops, your text stays open and the next save reconnects.
+- Termly asks before closing a tab, quitting or updating with unsaved changes.
+
+### Improved
+
+- Double-clicking a file now opens it instead of copying it to the other side. To copy, drag it or use Upload and Download.
+
 ## 0.13.0 — 2026-12-24
 
 ### New

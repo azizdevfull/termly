@@ -8,6 +8,16 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.15.1 — 2026-12-25
+
+### Improved
+
+- The "What's new" page is now in Uzbek too, for every version.
+
+### Fixed
+
+- Dates in Uzbek now read 25.12.2026 instead of "2026 M12 25".
+
 ## 0.15.0 — 2026-12-25
 
 ### New

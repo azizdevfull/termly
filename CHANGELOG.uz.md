@@ -5,6 +5,16 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.15.1 — 2026-12-25
+
+### Improved
+
+- “Yangiliklar” sahifasi ham endi oʻzbekcha, barcha versiyalar uchun.
+
+### Fixed
+
+- Oʻzbekcha sanalar endi “2026 M12 25” emas, 25.12.2026 koʻrinishida chiqadi.
+
 ## 0.15.0 — 2026-12-25
 
 ### New

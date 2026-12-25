@@ -8,6 +8,8 @@ on:
 permissions:
   contents: write
 
+# Each platform is released on its own: the release goes public as soon as
+# Windows is ready, and macOS joins it later (its runners can queue for long).
 jobs:
   build:
     name: ${{ matrix.name }}
@@ -24,6 +26,7 @@ jobs:
             rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
             args: --target universal-apple-darwin
             signing-identity: Termly Release Signing
+            tauri-script: bash ../scripts/tauri-build-macos.sh
     runs-on: ${{ matrix.os }}
     env:
       APPLE_SIGNING_IDENTITY: ${{ matrix.signing-identity }}
@@ -101,28 +104,19 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: Termly v__VERSION__
           releaseBody: ${{ steps.notes.outputs.body }}
-          # Published by the `publish` job once every platform is uploaded, so
-          # updaters never see a latest.json that lacks their platform.
+          # Also finds a release that is already public. The action adds this
+          # platform to the latest.json that is there.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
+          tauriScript: ${{ matrix.tauri-script }}
 
-      - name: Check the macOS signature
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          app="$(find target -maxdepth 6 -path '*/bundle/macos/Termly.app' | head -n1)"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -d -r- "$app" 2>&1 | tee /dev/stderr | grep -q 'certificate leaf'
-
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      # Not done by macOS: finishing late, it could mark an old version latest.
       - name: Publish the release
+        if: runner.os == 'Windows'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

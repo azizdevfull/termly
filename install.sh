@@ -26,7 +26,8 @@ for tool in curl tar; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required."
 done
 
-# Which version: the one asked for, or the latest release (from the updater manifest).
+# Which version: the one asked for, or the newest release with a macOS build.
+# Windows builds can be released first, so the latest release may lack one.
 version="${TERMLY_VERSION:-}"
 if [ -n "$version" ]; then
   version="${version#v}"
@@ -35,10 +36,10 @@ if [ -n "$version" ]; then
   esac
 else
   say "Looking for the latest version..."
-  manifest="$(curl -fsSL "$REPO/releases/latest/download/latest.json")" ||
+  releases="$(curl -fsSL "https://api.github.com/repos/azizdevfull/termly/releases?per_page=20")" ||
     fail "could not reach GitHub."
-  version="$(printf '%s' "$manifest" | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([0-9.]*\)".*/\1/p' | head -n 1)"
-  [ -n "$version" ] || fail "the release manifest has no version."
+  version="$(printf '%s' "$releases" | sed -n 's|.*"browser_download_url":.*/download/v\([0-9.]*\)/Termly_universal\.app\.tar\.gz".*|\1|p' | head -n 1)"
+  [ -n "$version" ] || fail "no release with a macOS build was found."
 fi
 url="$REPO/releases/download/v$version/Termly_universal.app.tar.gz"
 

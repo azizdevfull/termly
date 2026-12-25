@@ -5,6 +5,17 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.16.1 — 2026-12-25
+
+### New
+
+- **Muharrirda root sifatida saqlash.** Loginingiz faylni, masalan, /etc/nginx ichidagisini oʻzgartira olmasa, Termly uni sudo bilan saqlashni taklif qiladi. Faylning egasi va ruxsatlari oʻzgarmaydi. Sudo paroli host sozlamalaridan olinadi.
+
+### Improved
+
+- **Agentlar tunnellari oʻzi yopiladi.** Agent boshqa vaqt soʻramasa, 1 soatdan keyin, koʻpi bilan 8 soatda. Muddat tasdiqlash oynasida koʻrinadi.
+- **Serverlaringizga yengilroq.** Agent papkada nima joy egallaganini qidirsa, qidiruv eng past ustuvorlikda ishlaydi va serverda `timeout` boʻlsa, 20 soniyada toʻxtaydi.
+
 ## 0.16.0 — 2026-12-25
 
 ### New

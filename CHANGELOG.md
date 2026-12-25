@@ -8,6 +8,17 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.16.1 — 2026-12-25
+
+### New
+
+- **Save as root in the editor.** When your login may not change a file, such as one in /etc/nginx, Termly offers to save it with sudo. The file keeps its owner and permissions. The sudo password comes from the host's settings.
+
+### Improved
+
+- **Agents' tunnels close by themselves.** After 1 hour unless the agent asks for another time, 8 hours at most. The approval shows how long.
+- **Lighter on your servers.** When an agent looks for what fills a directory, the search runs at the lowest priority and stops after 20 seconds where the server has `timeout`.
+
 ## 0.16.0 — 2026-12-25
 
 ### New

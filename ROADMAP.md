@@ -81,8 +81,8 @@ This is the first public release.
 - [x] Separate tokens per agent: name, on/off, new token or remove each one on its own
 
 ### Wow demo
-- [ ] Demo scenario: *"Why is my site slow?"* → agent checks 5 servers → finds cause → proposes fix → user clicks Approve
-- [ ] Record demo video for README and launch
+- [x] Demo scenario: *"Why is my site slow?"* → agent checks 5 servers → finds cause → proposes fix → user clicks Approve
+- [x] Record demo video for README (`docs/demo`)
 
 ## Phase 2 — Agent can act
 

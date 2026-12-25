@@ -6,6 +6,14 @@ Termly is an open-source, local-first SSH client for Windows and macOS that lets
 AI agents (Claude Code, Claude Desktop, Cursor, …) manage your servers through
 [MCP](https://modelcontextprotocol.io), while every risky action stays under your control.
 
+[![An agent finds why a site is slow, the user approves the fix, and page load drops from 6.7 s to 12 ms](docs/demo/termly-demo.gif)](docs/demo/termly-demo.mp4)
+
+*"Why is my site slow?"* Claude Code checks five servers through Termly, finds a
+missing database index, and adds it only after you approve. Page load goes from
+6.7 s to 12 ms. [Watch as video](docs/demo/termly-demo.mp4) (71 s). Recorded with
+a real agent on five demo servers, with the UI running in a browser and a script
+clicking Approve; waits are sped up where marked.
+
 > Status: early development. See [ROADMAP.md](ROADMAP.md).
 
 ## Install

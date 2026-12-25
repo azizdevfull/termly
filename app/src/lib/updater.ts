@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { toast } from "sonner";
+import { confirmLosingChanges } from "@/lib/editor";
 
 const SNOOZE_KEY = "termly.updater.snooze";
 /** "Later" hides an update for this long, then Termly asks again. */
@@ -111,6 +112,8 @@ export async function checkForUpdates(manual = false): Promise<void> {
 }
 
 async function install(update: Update): Promise<void> {
+  // Installing restarts the app.
+  if (!(await confirmLosingChanges("Discard and update"))) return;
   const label = `Downloading Termly ${update.version}…`;
   const id = toast.loading(label);
   let total = 0;

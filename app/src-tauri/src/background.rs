@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::settings::Settings;
@@ -17,6 +17,29 @@ const MENU_QUIT: &str = "quit";
 
 /// The "still running" notice is shown once per run.
 static HINT_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The editor has changes that are not saved yet.
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn set_unsaved(unsaved: bool) {
+    UNSAVED.store(unsaved, Ordering::Relaxed);
+}
+
+/// Quits for good, after the user agreed to lose unsaved changes.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// True when unsaved changes are in the way; the window then asks about them.
+fn asks_about_unsaved(app: &AppHandle) -> bool {
+    if !UNSAVED.load(Ordering::Relaxed) {
+        return false;
+    }
+    show_main(app);
+    app.emit_to("main", "app://confirm-quit", ()).is_ok()
+}
 
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -59,7 +82,7 @@ pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_OPEN => show_main(app),
-            MENU_QUIT => app.exit(0),
+            MENU_QUIT if !asks_about_unsaved(app) => app.exit(0),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -100,10 +123,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         return;
     };
     let app = window.app_handle();
-    if window.label() != "main"
-        || !app.state::<Settings>().get().run_in_background
-        || app.tray_by_id(TRAY_ID).is_none()
-    {
+    if window.label() != "main" {
+        return;
+    }
+    if !app.state::<Settings>().get().run_in_background || app.tray_by_id(TRAY_ID).is_none() {
+        if asks_about_unsaved(app) {
+            api.prevent_close();
+        }
         return;
     }
     api.prevent_close();

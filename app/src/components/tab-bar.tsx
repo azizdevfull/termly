@@ -1,5 +1,6 @@
 import {
   Columns2,
+  FileText,
   FolderOpen,
   Home,
   Radio,
@@ -7,12 +8,14 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
+import { useDirty } from "@/lib/editor";
 import { tabTitle, useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 export function TabBar() {
   const tabs = useTabs((s) => s.tabs);
   const active = useTabs((s) => s.active);
+  const dirty = useDirty((s) => s.ids);
   const { setActive, close } = useTabs.getState();
 
   return (
@@ -27,9 +30,12 @@ export function TabBar() {
                 ? Sparkles
                 : t.kind === "files"
                   ? FolderOpen
-                  : split
-                    ? Columns2
-                    : SquareTerminal;
+                  : t.kind === "editor"
+                    ? FileText
+                    : split
+                      ? Columns2
+                      : SquareTerminal;
+          const unsaved = dirty.has(t.id);
           const isActive = t.id === active;
           const title = tabTitle(t);
           return (
@@ -59,7 +65,23 @@ export function TabBar() {
                   t.kind === "files" && "text-amber-500",
                 )}
               />
-              <span className="truncate">{title}</span>
+              <span
+                className="truncate"
+                title={
+                  t.kind === "editor"
+                    ? `${t.side === "local" ? "This computer" : t.title}: ${t.path}`
+                    : undefined
+                }
+              >
+                {title}
+              </span>
+              {unsaved && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-warning"
+                  role="img"
+                  aria-label="Not saved"
+                />
+              )}
               {t.kind === "terminal" && t.broadcast && (
                 <Radio
                   className="size-3.5 shrink-0 text-warning"

@@ -29,20 +29,38 @@ export async function openSftp(opts: {
   replaceKey?: boolean;
 }): Promise<{ sftpId: string; home: string }> {
   try {
-    return await invoke("sftp_open", {
+    const opened = await invoke<{ sftpId: string; home: string }>("sftp_open", {
       input: {
         hostId: opts.hostId,
         acceptFingerprint: opts.acceptFingerprint,
         replaceKey: opts.replaceKey ?? false,
       },
     });
+    holdSftp(opened.sftpId);
+    return opened;
   } catch (e) {
     if (e && typeof e === "object" && "status" in e) throw e as OpenFailure;
     throw { status: "error", message: String(e) } satisfies OpenFailure;
   }
 }
 
-export const closeSftp = (id: string) => invoke("sftp_close", { id });
+/** How many tabs use each session; one may outlive the tab that opened it. */
+const users = new Map<string, number>();
+
+/** Adds a user to a session; pair it with `closeSftp`. */
+export const holdSftp = (id: string) =>
+  void users.set(id, (users.get(id) ?? 0) + 1);
+
+/** Closes the session once its last user is done with it. */
+export async function closeSftp(id: string): Promise<void> {
+  const left = (users.get(id) ?? 1) - 1;
+  if (left > 0) {
+    users.set(id, left);
+    return;
+  }
+  users.delete(id);
+  await invoke("sftp_close", { id });
+}
 
 /** The connection behind an SFTP session is gone; reconnecting helps. */
 export const isLost = (e: unknown) =>

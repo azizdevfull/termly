@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
-use termly_core::sftp::{self, CANCELLED, Listing, Progress, Sftp};
+use termly_core::sftp::{self, CANCELLED, Listing, Progress, SaveOutcome, Sftp, TextFile};
 use termly_core::ssh::{self, TestOutcome};
 
 use crate::hosts::{AppState, connect_request};
@@ -139,6 +139,31 @@ pub async fn sftp_remove(
     files.get(&id)?.remove(&dir, &names).await
 }
 
+/// Opens a small text file for the editor.
+#[tauri::command]
+pub async fn sftp_read_text(
+    files: State<'_, Files>,
+    id: String,
+    path: String,
+) -> CmdResult<TextFile> {
+    files.get(&id)?.read_text(&path).await
+}
+
+/// Saves the editor's text unless the file changed since version `base`.
+#[tauri::command]
+pub async fn sftp_write_text(
+    files: State<'_, Files>,
+    id: String,
+    path: String,
+    text: String,
+    base: Option<String>,
+) -> CmdResult<SaveOutcome> {
+    files
+        .get(&id)?
+        .write_text(&path, &text, base.as_deref())
+        .await
+}
+
 // ---- This computer ---------------------------------------------------------
 
 fn local_dir(state: &AppState, path: Option<String>) -> CmdResult<PathBuf> {
@@ -185,6 +210,26 @@ pub async fn local_remove(
     tauri::async_runtime::spawn_blocking(move || sftp::local_remove(&dir, &names))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn local_read_text(path: PathBuf) -> CmdResult<TextFile> {
+    tauri::async_runtime::spawn_blocking(move || sftp::local_read_text(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn local_write_text(
+    path: PathBuf,
+    text: String,
+    base: Option<String>,
+) -> CmdResult<SaveOutcome> {
+    tauri::async_runtime::spawn_blocking(move || {
+        sftp::local_write_text(&path, &text, base.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ---- Transfers -------------------------------------------------------------

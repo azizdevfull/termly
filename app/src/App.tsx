@@ -15,6 +15,7 @@ import { StatusBar } from "@/components/status-bar";
 import { TabBar } from "@/components/tab-bar";
 import { TitleBar } from "@/components/title-bar";
 import { TooltipProvider } from "@/components/ui/misc";
+import { useEditorView, watchQuit } from "@/lib/editor";
 import { useTheme } from "@/lib/theme";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
@@ -33,6 +34,7 @@ export function App() {
   const version = useAppVersion();
   const tabs = useTabs((s) => s.tabs);
   const active = useTabs((s) => s.active);
+  const EditorView = useEditorView((s) => s.View);
   const activityOpen = useMcp((s) => s.panelOpen);
 
   useEffect(() => {
@@ -57,6 +59,8 @@ export function App() {
         toast.error("Could not load hosts", { description: String(e) }),
       );
   }, []);
+
+  useEffect(() => watchQuit(), []);
 
   useEffect(() => startAutoUpdates(), []);
 
@@ -97,6 +101,10 @@ export function App() {
                       <WhatsNew version={version} />
                     ) : t.kind === "files" ? (
                       <FilesView tab={t} />
+                    ) : t.kind === "editor" ? (
+                      EditorView && (
+                        <EditorView tab={t} visible={t.id === active} />
+                      )
                     ) : (
                       <TabView
                         tab={t}

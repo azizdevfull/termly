@@ -18,6 +18,7 @@ import {
   EyeOff,
   File,
   FileSymlink,
+  FilePen,
   Folder,
   FolderPlus,
   FolderSymlink,
@@ -64,9 +65,10 @@ import {
   type Side,
   type Transfer,
 } from "@/lib/files";
+import { loadEditor, readText } from "@/lib/editor";
 import { useHosts } from "@/lib/hosts";
 import type { OpenFailure } from "@/lib/sessions";
-import type { FilesTab } from "@/lib/tabs";
+import { useTabs, type FilesTab } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
 /** Drag data type of file rows: `{ tabId, side, dir, names }`. */
@@ -138,6 +140,7 @@ function FilePane({
   ops,
   startPath = null,
   onTransfer,
+  onEdit,
   onLost,
 }: {
   ref: Ref<PaneHandle>;
@@ -149,6 +152,8 @@ function FilePane({
   startPath?: string | null;
   /** Copies `names` from `dir` on this side into `to` (default: the other pane's folder). */
   onTransfer: (from: Side, dir: string, names: string[], to?: string) => void;
+  /** Opens a text file of this side in the editor. */
+  onEdit: (path: string, name: string) => Promise<void>;
   onLost?: () => void;
 }) {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -159,6 +164,8 @@ function FilePane({
   const [pathInput, setPathInput] = useState("");
   const [showHidden, setShowHidden] = useShowHidden();
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  /** File being read for the editor. */
+  const [opening, setOpening] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   /** Folder the newest request asked for; older answers are dropped. */
   const wanted = useRef<string | null>(null);
@@ -221,14 +228,39 @@ function FilePane({
   const dir = listing?.path ?? "";
   const names = [...selected].filter((n) => entries.some((e) => e.name === n));
 
+  const sendLabel = side === "local" ? "Upload" : "Download";
+
   const fail = (what: string) => (e: unknown) => {
     if (isLost(e)) onLost?.();
     toast.error(what, { description: String(e) });
   };
 
+  const edit = async (name: string) => {
+    if (opening) return;
+    setOpening(name);
+    try {
+      await onEdit(join(dir, name), name);
+    } catch (e) {
+      if (isLost(e)) {
+        fail("Could not open the file")(e);
+        return;
+      }
+      // Too large, not text, …: copying it over still works.
+      toast.error(`Could not open ${name}`, {
+        description: String(e),
+        action: {
+          label: sendLabel,
+          onClick: () => onTransfer(side, dir, [name]),
+        },
+      });
+    } finally {
+      setOpening(null);
+    }
+  };
+
   const open = (entry: Entry) => {
     if (entry.kind === "dir") void load(join(dir, entry.name));
-    else onTransfer(side, dir, [entry.name]);
+    else void edit(entry.name);
   };
 
   const up = () => listing?.parent && void load(listing.parent);
@@ -379,7 +411,6 @@ function FilePane({
   const selectedSize = entries
     .filter((e) => selected.has(e.name) && e.kind === "file")
     .reduce((n, e) => n + e.size, 0);
-  const sendLabel = side === "local" ? "Upload" : "Download";
   const SendIcon = side === "local" ? ArrowUpFromLine : ArrowDownToLine;
 
   return (
@@ -542,7 +573,11 @@ function FilePane({
                   )}
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <EntryIcon entry={entry} />
+                    {opening === entry.name ? (
+                      <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+                    ) : (
+                      <EntryIcon entry={entry} />
+                    )}
                     <span className="truncate">{entry.name}</span>
                   </span>
                   <span className="text-right text-[12px] text-muted-foreground tabular-nums">
@@ -565,6 +600,15 @@ function FilePane({
                     onSelect={() => void load(join(dir, names[0]))}
                   >
                     <Folder /> Open
+                  </ContextMenuItem>
+                )}
+              {names.length === 1 &&
+                entries.find((x) => x.name === names[0])?.kind === "file" && (
+                  <ContextMenuItem
+                    shortcut="Enter"
+                    onSelect={() => void edit(names[0])}
+                  >
+                    <FilePen /> Edit
                   </ContextMenuItem>
                 )}
               <ContextMenuItem onSelect={() => onTransfer(side, dir, names)}>
@@ -857,6 +901,23 @@ export function FilesView({ tab }: { tab: FilesTab }) {
     }
   };
 
+  const edit = async (side: Side, path: string, name: string) => {
+    const remoteSide = side === "remote";
+    const [file] = await Promise.all([
+      readText(side, remoteSide ? sftpId : null, path),
+      loadEditor(),
+    ]);
+    useTabs.getState().openEditor({
+      side,
+      hostId: remoteSide ? tab.hostId : null,
+      sftpId: remoteSide ? sftpId : null,
+      title: remoteSide ? tab.title : "This computer",
+      name,
+      path: file.path,
+      file,
+    });
+  };
+
   const editHost = () => {
     const host = useHosts.getState().hosts.find((h) => h.id === tab.hostId);
     if (host) useHosts.getState().openEditor(host);
@@ -872,6 +933,7 @@ export function FilesView({ tab }: { tab: FilesTab }) {
           title="This computer"
           ops={localOps}
           onTransfer={(...a) => void transfer(...a)}
+          onEdit={(path, name) => edit("local", path, name)}
         />
         <div className="w-px shrink-0 bg-border" />
         <div className="relative flex min-h-0 min-w-0 flex-1">
@@ -884,6 +946,7 @@ export function FilesView({ tab }: { tab: FilesTab }) {
               ops={remote}
               startPath={lastRemote}
               onTransfer={(...a) => void transfer(...a)}
+              onEdit={(path, name) => edit("remote", path, name)}
               onLost={onLost}
             />
           ) : (

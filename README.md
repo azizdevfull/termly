@@ -103,6 +103,15 @@ cancelled; a cancelled or failed download leaves no half-written file. Termly
 asks before replacing anything with the same name. Rename (`F2`), delete
 (`Del`), new folder, dotfiles on or off, and a path bar you can type into. It
 uses the host's saved login, jump hosts and host key checks, like a terminal.
+
+Double-click a text file (or `Enter`, or right-click → Edit) to change it in a
+tab with syntax highlighting and search; `Ctrl+S` saves. If the file changed on
+the server meanwhile, Termly shows the difference and asks instead of
+overwriting it. Where the server allows it, a save replaces the file in one
+step and keeps its owner and permissions, so a dropped connection cannot leave
+half a file. The editor opens UTF-8 text up to 2 MB and saves with your login's
+rights, without sudo.
+
 This is for you, not for agents: agents still move files only through
 `upload_file` and `write_file`, with their approvals.
 

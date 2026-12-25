@@ -15,6 +15,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl Shift ← →", "Move between panes"],
   ["Ctrl Shift B", "Broadcast to all panes"],
   ["Ctrl Shift S", "Run a snippet"],
+  ["Ctrl S", "Save the open file"],
   ["Ctrl Tab", "Next tab (Shift: previous)"],
   ["Ctrl 1…9", "Go to tab"],
   ["Ctrl Shift N", "New host"],

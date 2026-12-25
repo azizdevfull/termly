@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import type { TextFile } from "@/lib/editor";
+import type { Side } from "@/lib/files";
 import type { Host } from "@/lib/hosts";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 
@@ -31,11 +33,29 @@ export interface FilesTab {
   title: string;
 }
 
+/** A text file open in the editor. */
+export interface EditorTab {
+  id: string;
+  kind: "editor";
+  side: Side;
+  /** Host and SFTP session of a remote file; null for a local one. */
+  hostId: string | null;
+  sftpId: string | null;
+  /** The host's name. */
+  title: string;
+  /** File name shown on the tab. */
+  name: string;
+  path: string;
+  /** The content as it was opened. */
+  file: TextFile;
+}
+
 export type Tab =
   | { id: "welcome"; kind: "welcome" }
   | { id: "whats-new"; kind: "whats-new" }
   | TerminalTab
-  | FilesTab;
+  | FilesTab
+  | EditorTab;
 
 export const MAX_PANES = 4;
 
@@ -45,10 +65,13 @@ interface TabsState {
   openTerminal: (host: Host) => void;
   /** Opens a file manager tab for `host`. */
   openFiles: (host: Host) => void;
+  /** Opens a file that was read, or switches to its tab. */
+  openEditor: (tab: Omit<EditorTab, "id" | "kind">) => void;
   /** Opens the "What's new" tab, or switches to it. */
   openWhatsNew: () => void;
   /** Adds a pane to the active tab: `host`, or the focused pane's host. */
   split: (dir: SplitDir, host?: Host) => void;
+  /** Closes a tab, after asking when it has unsaved changes. */
   close: (id: string) => void;
   /** Closes the focused pane, or the tab when it has one pane. */
   closeFocused: () => void;
@@ -66,9 +89,17 @@ export function tabTitle(tab: Tab): string {
   if (tab.kind === "welcome") return "Welcome";
   if (tab.kind === "whats-new") return "What's new";
   if (tab.kind === "files") return `${tab.title} · Files`;
+  if (tab.kind === "editor") return tab.name;
   const first = tab.panes[0]?.title ?? "Terminal";
   return tab.panes.length > 1 ? `${first} +${tab.panes.length - 1}` : first;
 }
+
+let closeGuard: (tab: Tab) => Promise<boolean> = () => Promise.resolve(true);
+
+/** Sets who decides whether a tab may close. */
+export const setCloseGuard = (guard: typeof closeGuard) => {
+  closeGuard = guard;
+};
 
 export const activeTerminal = (): TerminalTab | undefined => {
   const { tabs, active } = useTabs.getState();
@@ -197,6 +228,20 @@ export const useTabs = create<TabsState>((set, get) => ({
     set((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
   },
 
+  openEditor: (file) => {
+    const open = findEditor(file.side, file.hostId, file.path);
+    if (open) {
+      set({ active: open.id });
+      return;
+    }
+    const tab: EditorTab = {
+      ...file,
+      id: crypto.randomUUID(),
+      kind: "editor",
+    };
+    set((s) => ({ tabs: [...s.tabs, tab], active: tab.id }));
+  },
+
   openWhatsNew: () => {
     set((s) => ({
       tabs: s.tabs.some((t) => t.id === "whats-new")
@@ -227,16 +272,11 @@ export const useTabs = create<TabsState>((set, get) => ({
   },
 
   close: (id) => {
-    if (id === "welcome") return;
-    const { tabs, active } = get();
-    const i = tabs.findIndex((t) => t.id === id);
-    if (i < 0) return;
-    const next = tabs.filter((t) => t.id !== id);
-    const neighbour = next[Math.min(i, next.length - 1)] ?? welcome;
-    set({
-      tabs: next.length ? next : [welcome],
-      active: active === id ? neighbour.id : active,
-    });
+    const tab = get().tabs.find((t) => t.id === id);
+    if (!tab || id === "welcome") return;
+    if (tab.kind === "editor") {
+      void closeGuard(tab).then((ok) => ok && remove(id));
+    } else remove(id);
   },
 
   closeFocused: () => {
@@ -298,6 +338,31 @@ export const useTabs = create<TabsState>((set, get) => ({
 
   setActive: (id) => set({ active: id }),
 }));
+
+/** Removes a tab and moves to its neighbour. */
+function remove(id: string) {
+  const { tabs, active } = useTabs.getState();
+  const i = tabs.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  const next = tabs.filter((t) => t.id !== id);
+  const neighbour = next[Math.min(i, next.length - 1)] ?? welcome;
+  useTabs.setState({
+    tabs: next.length ? next : [welcome],
+    active: active === id ? neighbour.id : active,
+  });
+}
+
+/** The editor tab showing a file, if it is open. */
+export const findEditor = (side: Side, hostId: string | null, path: string) =>
+  useTabs
+    .getState()
+    .tabs.find(
+      (t) =>
+        t.kind === "editor" &&
+        t.side === side &&
+        t.hostId === hostId &&
+        t.path === path,
+    );
 
 useTabs.subscribe((s) => {
   if (useTerminalSettings.getState().restoreTabs) persist(s);

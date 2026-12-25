@@ -17,6 +17,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::ssh::Connection;
 
+mod text;
+pub use text::{SaveOutcome, TextFile, local_read_text, local_write_text};
+
 /// Bytes read or written per step; progress is reported after each.
 const CHUNK: usize = 256 * 1024;
 
@@ -752,9 +755,10 @@ mod loopback {
     use russh::keys;
     use russh::server::{self, Auth, Msg, Session};
     use russh::{Channel, ChannelId};
+    use russh_sftp::extensions;
     use russh_sftp::protocol::{
-        Attrs, Data, File as NameEntry, FileAttributes, Handle, Name, OpenFlags, SftpHandle,
-        Status, StatusCode, Version,
+        Attrs, Data, File as NameEntry, FileAttributes, Handle, Name, OpenFlags, Packet,
+        SftpHandle, Status, StatusCode, Version,
     };
 
     use super::*;
@@ -771,6 +775,8 @@ mod loopback {
         root: PathBuf,
         handles: HashMap<String, Open>,
         next: u32,
+        /// Offers `posix-rename@openssh.com`, like OpenSSH does.
+        posix_rename: bool,
     }
 
     fn ok(id: u32) -> Status {
@@ -830,7 +836,13 @@ mod loopback {
             _: u32,
             _: HashMap<String, String>,
         ) -> Result<Version, Self::Error> {
-            Ok(Version::new())
+            let mut version = Version::new();
+            if self.posix_rename {
+                version
+                    .extensions
+                    .insert(extensions::POSIX_RENAME.into(), "1".into());
+            }
+            Ok(version)
         }
 
         async fn realpath(&mut self, id: u32, path: String) -> Result<Name, Self::Error> {
@@ -934,6 +946,41 @@ mod loopback {
             })
         }
 
+        async fn fsetstat(
+            &mut self,
+            id: u32,
+            handle: SftpHandle,
+            attrs: FileAttributes,
+        ) -> Result<Status, Self::Error> {
+            let key = String::from_utf8_lossy(handle.as_bytes()).into_owned();
+            let Some(Open::File(f)) = self.handles.get(&key) else {
+                return Err(StatusCode::Failure);
+            };
+            #[cfg(unix)]
+            if let Some(mode) = attrs.permissions {
+                use std::os::unix::fs::PermissionsExt;
+                f.set_permissions(std::fs::Permissions::from_mode(mode))
+                    .map_err(code)?;
+            }
+            let _ = (f, attrs);
+            Ok(ok(id))
+        }
+
+        async fn extended(
+            &mut self,
+            id: u32,
+            request: String,
+            data: Vec<u8>,
+        ) -> Result<Packet, Self::Error> {
+            if request != extensions::POSIX_RENAME {
+                return Err(StatusCode::OpUnsupported);
+            }
+            let r: extensions::PosixRenameExtension =
+                russh_sftp::de::from_bytes(&mut data.into()).map_err(|_| StatusCode::BadMessage)?;
+            std::fs::rename(self.real(&r.oldpath), self.real(&r.newpath)).map_err(code)?;
+            Ok(Packet::Status(ok(id)))
+        }
+
         async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, Self::Error> {
             let mut files = Vec::new();
             for e in std::fs::read_dir(self.real(&path)).map_err(code)?.flatten() {
@@ -994,6 +1041,7 @@ mod loopback {
     #[derive(Clone)]
     struct Server {
         root: PathBuf,
+        posix_rename: bool,
         channels: Arc<Mutex<HashMap<ChannelId, Channel<Msg>>>>,
     }
 
@@ -1029,6 +1077,7 @@ mod loopback {
                         root: self.root.clone(),
                         handles: HashMap::new(),
                         next: 0,
+                        posix_rename: self.posix_rename,
                     };
                     tokio::spawn(russh_sftp::server::run(channel.into_stream(), fs));
                 }
@@ -1038,7 +1087,7 @@ mod loopback {
         }
     }
 
-    async fn open(root: &Path, known_dir: &Path) -> Sftp {
+    async fn open(root: &Path, known_dir: &Path, posix_rename: bool) -> Sftp {
         let host_key = keys::decode_secret_key(HOST_KEY, None).unwrap();
         let fp = ssh::fingerprint(host_key.public_key());
         let config = Arc::new(server::Config {
@@ -1049,6 +1098,7 @@ mod loopback {
         let port = listener.local_addr().unwrap().port();
         let handler = Server {
             root: root.to_owned(),
+            posix_rename,
             channels: Arc::default(),
         };
         tokio::spawn(async move {
@@ -1087,7 +1137,7 @@ mod loopback {
         let big: Vec<u8> = (0..700_000u32).map(|i| (i % 251) as u8).collect();
         std::fs::write(remote.path().join("big.bin"), &big).unwrap();
 
-        let sftp = open(remote.path(), state.path()).await;
+        let sftp = open(remote.path(), state.path(), true).await;
         assert_eq!(sftp.home().await.unwrap(), "/");
         let listing = sftp.list("/").await.unwrap();
         assert_eq!(listing.path, "/");
@@ -1153,5 +1203,87 @@ mod loopback {
         assert_eq!(err, CANCELLED);
         assert_eq!(std::fs::read_dir(fresh.path()).unwrap().count(), 0);
         sftp.close().await;
+    }
+
+    async fn edit_text(posix_rename: bool) {
+        let remote = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let real = remote.path().join("app.conf");
+        std::fs::write(&real, "port = 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        let sftp = open(remote.path(), state.path(), posix_rename).await;
+
+        let file = sftp.read_text("/app.conf").await.unwrap();
+        assert_eq!(
+            (file.path.as_str(), file.text.as_str()),
+            ("/app.conf", "port = 1\n")
+        );
+        let long = "x".repeat(700_000);
+        let saved = sftp
+            .write_text(&file.path, &long, Some(&file.version))
+            .await
+            .unwrap();
+        let SaveOutcome::Saved { version } = saved else {
+            panic!("{saved:?}");
+        };
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), long);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o640);
+        }
+        // Shorter content leaves nothing of the old one.
+        let SaveOutcome::Saved { version } = sftp
+            .write_text("/app.conf", "short", Some(&version))
+            .await
+            .unwrap()
+        else {
+            panic!("expected a save");
+        };
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "short");
+
+        // Someone else's change is reported, not overwritten.
+        std::fs::write(&real, "theirs").unwrap();
+        let SaveOutcome::Conflict { current: Some(now) } = sftp
+            .write_text("/app.conf", "mine", Some(&version))
+            .await
+            .unwrap()
+        else {
+            panic!("expected a conflict");
+        };
+        assert_eq!(now.text, "theirs");
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "theirs");
+
+        // So is a deletion; saving again brings the file back.
+        std::fs::remove_file(&real).unwrap();
+        let gone = sftp
+            .write_text("/app.conf", "mine", Some(&now.version))
+            .await
+            .unwrap();
+        assert_eq!(gone, SaveOutcome::Conflict { current: None });
+        sftp.write_text("/app.conf", "mine", None).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "mine");
+
+        assert!(sftp.read_text("/").await.is_err());
+        std::fs::write(remote.path().join("bin"), [0, 1, 2]).unwrap();
+        assert!(sftp.read_text("/bin").await.is_err());
+        // No temporary files stay behind.
+        assert_eq!(std::fs::read_dir(remote.path()).unwrap().count(), 2);
+        sftp.close().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn edit_text_by_replacing() {
+        edit_text(true).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn edit_text_in_place() {
+        edit_text(false).await;
     }
 }

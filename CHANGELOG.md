@@ -8,6 +8,14 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.16.0 — 2026-12-25
+
+### New
+
+- **Port forwarding.** Reach a service only the server can see, such as its MySQL or Redis, from a port on this computer, or open a SOCKS5 proxy through the server. Right-click a host → "Port forwarding…", save it once and turn it on with one click. If the connection drops, Termly reconnects when a program uses the port. [try:ports]
+- **Tunnels for AI agents.** An agent can ask to open a port to a service on the server (`open_tunnel`) and closes it when done. It always needs your approval, and Stop all closes every tunnel agents opened. Termly does not see what goes through a tunnel.
+- `LocalForward` and `DynamicForward` in ~/.ssh/config are imported with new hosts.
+
 ## 0.15.1 — 2026-12-25
 
 ### Improved

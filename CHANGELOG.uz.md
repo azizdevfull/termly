@@ -5,6 +5,14 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.16.0 — 2026-12-25
+
+### New
+
+- **Port yoʻnaltirish.** Faqat serverning oʻziga koʻrinadigan xizmatga, masalan, MySQL yoki Redisʼga shu kompyuterdagi port orqali ulaning yoki server orqali SOCKS5 proksi oching. Hostda oʻng tugma → “Port yoʻnaltirish…”: bir marta saqlang va bir bosishda yoqing. Ulanish uzilsa, dastur portdan foydalanganda Termly qayta ulanadi. [try:ports]
+- **AI agentlar uchun tunnellar.** Agent serverdagi xizmatga port ochishni soʻrashi mumkin (`open_tunnel`) va ishi tugagach uni yopadi. Bu har doim tasdigʻingizni talab qiladi, favqulodda oʻchirgich esa agentlar ochgan barcha tunnellarni yopadi. Tunnel ichidan nima oʻtayotganini Termly koʻrmaydi.
+- ~/.ssh/configʼdagi `LocalForward` va `DynamicForward` yangi hostlar bilan birga import qilinadi.
+
 ## 0.15.1 — 2026-12-25
 
 ### Improved

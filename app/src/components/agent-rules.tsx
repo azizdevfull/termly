@@ -23,8 +23,9 @@ import {
   type UserRule,
 } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
+import { tr, trError, trRich, type TextKey } from "@/lib/i18n";
 
-const ACTIONS: { value: RuleAction; label: string }[] = [
+const ACTIONS: { value: RuleAction; label: TextKey }[] = [
   { value: "ask", label: "Always ask" },
   { value: "allow", label: "Allow" },
   { value: "deny", label: "Deny" },
@@ -66,11 +67,12 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
   const [pattern, setPattern] = useState("");
   const [action, setAction] = useState<RuleAction>("ask");
   const [busy, setBusy] = useState(false);
+  const actions = ACTIONS.map((a) => ({ ...a, label: tr(a.label) }));
 
   const scopeLabel = (s: RuleScope) => {
-    if (s.kind === "all") return "All hosts";
+    if (s.kind === "all") return tr("All hosts");
     if (s.kind === "tag") return `#${s.tag}`;
-    return hosts.find((h) => h.id === s.id)?.alias ?? "Removed host";
+    return hosts.find((h) => h.id === s.id)?.alias ?? tr("Removed host");
   };
 
   const save = async (next: UserRule[]) => {
@@ -79,7 +81,7 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
       await useMcp.getState().setRules(next);
       return true;
     } catch (e) {
-      toast.error("Could not save the rule", { description: String(e) });
+      toast.error(tr("Could not save the rule"), { description: trError(e) });
       return false;
     } finally {
       setBusy(false);
@@ -105,12 +107,13 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
   return (
     <div className="space-y-3">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        A rule matches an agent's command, or the file path for file tools.{" "}
-        <code className="font-mono text-foreground">*</code> matches any text.
-        The most specific rule wins (host, then tag, then all hosts). Blocked
-        commands stay blocked, read-only hosts stay read-only, and an allow rule
-        never covers chained commands such as{" "}
-        <code className="font-mono text-foreground">a; b</code>.
+        {trRich(
+          "A rule matches an agent's command, or the file path for file tools. {star} matches any text. The most specific rule wins (host, then tag, then all hosts). Blocked commands stay blocked, read-only hosts stay read-only, and an allow rule never covers chained commands such as {example}.",
+          {
+            star: <code className="font-mono text-foreground">*</code>,
+            example: <code className="font-mono text-foreground">a; b</code>,
+          },
+        )}
       </p>
 
       {sorted.length > 0 ? (
@@ -127,12 +130,12 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
                 {r.pattern}
               </code>
               <Badge variant={ACTION_BADGE[r.action]} className="shrink-0">
-                {ACTIONS.find((a) => a.value === r.action)?.label}
+                {actions.find((a) => a.value === r.action)?.label}
               </Badge>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="Remove rule"
+                aria-label={tr("Remove rule")}
                 disabled={busy}
                 onClick={() => void save(rules.filter((x) => x.id !== r.id))}
               >
@@ -143,7 +146,7 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
         </ul>
       ) : (
         <p className="rounded-lg border border-dashed px-3 py-3 text-center text-xs text-muted-foreground">
-          No rules yet. Each host's access level decides.
+          {tr("No rules yet. Each host's access level decides.")}
         </p>
       )}
 
@@ -154,21 +157,21 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
           if (pattern.trim()) void add();
         }}
       >
-        <Label>New rule</Label>
+        <Label>{tr("New rule")}</Label>
         <div className="flex gap-2">
           <Select value={scope} onValueChange={setScope}>
             <SelectTrigger
-              aria-label="Where the rule applies"
+              aria-label={tr("Where the rule applies")}
               className="w-44 shrink-0"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All hosts</SelectItem>
+              <SelectItem value="all">{tr("All hosts")}</SelectItem>
               {tags.length > 0 && (
                 <SelectGroup>
                   <SelectSeparator />
-                  <SelectLabel>Tags</SelectLabel>
+                  <SelectLabel>{tr("Tags")}</SelectLabel>
                   {tags.map((t) => (
                     <SelectItem
                       key={t}
@@ -182,7 +185,7 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
               {hosts.length > 0 && (
                 <SelectGroup>
                   <SelectSeparator />
-                  <SelectLabel>Hosts</SelectLabel>
+                  <SelectLabel>{tr("Hosts")}</SelectLabel>
                   {hosts.map((h) => (
                     <SelectItem
                       key={h.id}
@@ -208,7 +211,7 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
             <Segmented<RuleAction>
               value={action}
               onChange={setAction}
-              options={ACTIONS}
+              options={actions}
             />
           </div>
           <Button
@@ -217,7 +220,7 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
             className="ml-auto"
             disabled={busy || !pattern.trim()}
           >
-            <Plus /> Add rule
+            <Plus /> {tr("Add rule")}
           </Button>
         </div>
         <p
@@ -227,11 +230,13 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
           )}
         >
           {action === "ask" &&
-            "Asks you first, even on auto hosts and for read-only tools."}
+            tr("Asks you first, even on auto hosts and for read-only tools.")}
           {action === "allow" &&
-            "Runs without asking, even if Termly would flag it as risky. Keep the pattern narrow."}
+            tr(
+              "Runs without asking, even if Termly would flag it as risky. Keep the pattern narrow.",
+            )}
           {action === "deny" &&
-            "The agent is refused and told not to work around it."}
+            tr("The agent is refused and told not to work around it.")}
         </p>
       </form>
     </div>

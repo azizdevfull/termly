@@ -1,10 +1,12 @@
-import { Command, Moon, Settings, Sun } from "lucide-react";
+import { Command, Heart, Moon, Settings, Sun } from "lucide-react";
 import { BrandMark } from "@/components/brand";
 import { openPalette } from "@/components/command-palette";
+import { openSupport } from "@/components/support-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd, Tooltip } from "@/components/ui/misc";
 import type { Theme } from "@/lib/theme";
+import { tr } from "@/lib/i18n";
 
 export function TitleBar({
   theme,
@@ -28,16 +30,28 @@ export function TitleBar({
         className="mx-auto flex h-7 w-full max-w-md items-center gap-2 rounded-lg border bg-background/70 px-2.5 text-[13px] text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground dark:bg-input/20"
       >
         <Command className="size-3.5" />
-        Search hosts and actions…
+        {tr("Search hosts and actions…")}
         <Kbd className="ml-auto">Ctrl K</Kbd>
       </button>
       <div className="flex items-center">
-        <Tooltip content={theme === "dark" ? "Light theme" : "Dark theme"}>
+        <Tooltip
+          content={theme === "dark" ? tr("Light theme") : tr("Dark theme")}
+        >
           <Button size="icon-sm" variant="ghost" onClick={onToggleTheme}>
             {theme === "dark" ? <Sun /> : <Moon />}
           </Button>
         </Tooltip>
-        <Tooltip content="Settings">
+        <Tooltip content={tr("Support Termly")}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={openSupport}
+            aria-label={tr("Support Termly")}
+          >
+            <Heart />
+          </Button>
+        </Tooltip>
+        <Tooltip content={tr("Settings")}>
           <Button size="icon-sm" variant="ghost" onClick={openSettings}>
             <Settings />
           </Button>

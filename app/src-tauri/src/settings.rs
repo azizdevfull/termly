@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::hosts::AppState;
+use crate::i18n::{self, Lang, tr};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -15,6 +16,8 @@ pub struct AppSettings {
     pub run_in_background: bool,
     /// Touch ID / Windows Hello before a saved password is used.
     pub require_unlock: bool,
+    /// Changed only by `app_set_language`.
+    pub language: Lang,
 }
 
 pub struct Settings {
@@ -54,15 +57,21 @@ pub fn app_settings_get(state: State<'_, Settings>) -> AppSettings {
 #[tauri::command]
 pub async fn app_settings_set(
     app: AppHandle,
-    settings: AppSettings,
+    mut settings: AppSettings,
 ) -> Result<AppSettings, String> {
     let state = app.state::<Settings>();
     let before = state.get();
     if settings.require_unlock != before.require_unlock {
         let reason = if settings.require_unlock {
-            "turn on confirmation before saved passwords are used"
+            tr(
+                "turn on confirmation before saved passwords are used",
+                "saqlangan parollar ishlatilishidan oldin tasdiqlashni yoqish",
+            )
         } else {
-            "turn off confirmation before saved passwords are used"
+            tr(
+                "turn off confirmation before saved passwords are used",
+                "saqlangan parollar ishlatilishidan oldin tasdiqlashni oʻchirish",
+            )
         };
         let reason = reason.to_owned();
         tauri::async_runtime::spawn_blocking(move || crate::unlock::verify(&reason))
@@ -73,6 +82,8 @@ pub async fn app_settings_set(
         crate::background::add_tray(&app)
             .map_err(|e| format!("the system tray is not available: {e}"))?;
     }
+    // The language may have changed while the prompt was open.
+    settings.language = state.get().language;
     state.save(settings)?;
     app.state::<AppState>()
         .unlock
@@ -81,4 +92,35 @@ pub async fn app_settings_set(
         crate::background::remove_tray(&app);
     }
     Ok(settings)
+}
+
+/// The window's language, for the tray, notifications and the Telegram bot.
+#[tauri::command]
+pub fn app_set_language(app: AppHandle, language: Lang) -> Result<(), String> {
+    let state = app.state::<Settings>();
+    let current = state.get();
+    if current.language == language {
+        return Ok(());
+    }
+    i18n::set(language);
+    crate::background::relabel_tray(&app);
+    crate::telegram::language_changed(&app);
+    state.save(AppSettings {
+        language,
+        ..current
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_settings_are_in_english() {
+        let s: AppSettings = serde_json::from_str(r#"{"runInBackground":true}"#).unwrap();
+        assert!(s.run_in_background);
+        assert_eq!(s.language, Lang::En);
+        let s: AppSettings = serde_json::from_str(r#"{"language":"uz"}"#).unwrap();
+        assert_eq!(s.language, Lang::Uz);
+    }
 }

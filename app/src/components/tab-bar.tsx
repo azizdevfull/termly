@@ -11,6 +11,7 @@ import {
 import { useDirty } from "@/lib/editor";
 import { tabTitle, useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { tr } from "@/lib/i18n";
 
 export function TabBar() {
   const tabs = useTabs((s) => s.tabs);
@@ -69,7 +70,7 @@ export function TabBar() {
                 className="truncate"
                 title={
                   t.kind === "editor"
-                    ? `${t.side === "local" ? "This computer" : t.title}: ${t.path}`
+                    ? `${t.side === "local" ? tr("This computer") : t.title}: ${t.path}`
                     : undefined
                 }
               >
@@ -79,19 +80,19 @@ export function TabBar() {
                 <span
                   className="size-1.5 shrink-0 rounded-full bg-warning"
                   role="img"
-                  aria-label="Not saved"
+                  aria-label={tr("Not saved")}
                 />
               )}
               {t.kind === "terminal" && t.broadcast && (
                 <Radio
                   className="size-3.5 shrink-0 text-warning"
-                  aria-label="Broadcast on"
+                  aria-label={tr("Broadcast on")}
                 />
               )}
               {t.kind !== "welcome" ? (
                 <button
                   type="button"
-                  aria-label={`Close ${title}`}
+                  aria-label={tr("Close {name}", { name: title })}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => close(t.id)}
                   className={cn(

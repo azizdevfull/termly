@@ -6,6 +6,7 @@ import { confirmDestructive } from "@/components/confirm-dialog";
 import { closeSftp, isLost, openSftp, type Side } from "@/lib/files";
 import type { OpenFailure } from "@/lib/sessions";
 import { setCloseGuard, useTabs, type EditorTab } from "@/lib/tabs";
+import { tr } from "@/lib/i18n";
 
 export interface TextFile {
   /** Canonical path, with symlinks resolved. */
@@ -113,8 +114,8 @@ export async function confirmLosingChanges(confirm: string): Promise<boolean> {
     .getState()
     .tabs.flatMap((t) => (t.kind === "editor" && ids.has(t.id) ? t.name : []));
   return confirmDestructive({
-    title: "Discard unsaved changes?",
-    description: `Not saved yet: ${names.join(", ")}.`,
+    title: tr("Discard unsaved changes?"),
+    description: tr("Not saved yet: {names}.", { names: names.join(", ") }),
     confirm,
   });
 }
@@ -123,9 +124,9 @@ setCloseGuard(async (tab) => {
   if (tab.kind !== "editor" || !useDirty.getState().ids.has(tab.id))
     return true;
   return confirmDestructive({
-    title: `Close ${tab.name} without saving?`,
-    description: "Your changes to this file will be lost.",
-    confirm: "Discard changes",
+    title: tr("Close {name} without saving?", { name: tab.name }),
+    description: tr("Your changes to this file will be lost."),
+    confirm: tr("Discard changes"),
   });
 });
 
@@ -136,7 +137,7 @@ export function watchQuit(): () => void {
   const unlisten = listen("app://confirm-quit", () => {
     if (asking) return;
     asking = true;
-    void confirmLosingChanges("Discard and quit")
+    void confirmLosingChanges(tr("Discard and quit"))
       .then((ok) => (ok ? invoke("quit_app") : undefined))
       .finally(() => (asking = false));
   });

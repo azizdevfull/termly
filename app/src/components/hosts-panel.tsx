@@ -46,6 +46,7 @@ import { authLabel, useHosts, type Host } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { tr, trError, trRich } from "@/lib/i18n";
 
 const PERMISSION_DOT: Record<Host["permission"], string> = {
   "read-only": "bg-success",
@@ -55,17 +56,18 @@ const PERMISSION_DOT: Record<Host["permission"], string> = {
 
 async function deleteHost(host: Host) {
   const ok = await confirmDestructive({
-    title: `Delete ${host.alias}?`,
-    description:
+    title: tr("Delete {name}?", { name: host.alias }),
+    description: tr(
       "The host and its saved password or passphrase are removed from this computer. The server itself is not touched.",
-    confirm: "Delete",
+    ),
+    confirm: tr("Delete"),
   });
   if (!ok) return;
   try {
     await useHosts.getState().remove(host.id);
-    toast.success(`Deleted ${host.alias}`);
+    toast.success(tr("Deleted {name}", { name: host.alias }));
   } catch (e) {
-    toast.error("Could not delete host", { description: String(e) });
+    toast.error(tr("Could not delete host"), { description: trError(e) });
   }
 }
 
@@ -110,7 +112,7 @@ function MoveMenu({ host }: { host: Host }) {
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger>
-        <FolderInput /> Move to folder
+        <FolderInput /> {tr("Move to folder")}
       </ContextMenuSubTrigger>
       <ContextMenuSubContent className="min-w-40">
         {folders.map((f) => (
@@ -121,16 +123,16 @@ function MoveMenu({ host }: { host: Host }) {
         {folders.length > 0 && <ContextMenuSeparator />}
         <ContextMenuItem
           onSelect={() =>
-            void askFolderName("New folder").then((name) =>
+            void askFolderName(tr("New folder")).then((name) =>
               name ? moveTo([host.id], name) : undefined,
             )
           }
         >
-          <FolderPlus /> New folder…
+          <FolderPlus /> {tr("New folder…")}
         </ContextMenuItem>
         {host.folder && (
           <ContextMenuItem onSelect={() => void moveTo([host.id], null)}>
-            <FolderMinus /> Remove from folder
+            <FolderMinus /> {tr("Remove from folder")}
           </ContextMenuItem>
         )}
       </ContextMenuSubContent>
@@ -157,7 +159,12 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
         >
           <span className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
             <Server className="size-3.5 text-muted-foreground" />
-            <Tooltip content={`Agent access: ${host.permission}`} side="right">
+            <Tooltip
+              content={tr("Agent access: {level}", {
+                level: tr(host.permission),
+              })}
+              side="right"
+            >
               <span
                 className={cn(
                   "absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-sidebar",
@@ -174,52 +181,52 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
             </span>
           </span>
           <span className="hidden items-center group-hover:flex">
-            <Tooltip content="Open terminal">
+            <Tooltip content={tr("Open terminal")}>
               <Button
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => useTabs.getState().openTerminal(host)}
-                aria-label={`Open terminal on ${host.alias}`}
+                aria-label={tr("Open terminal on {name}", { name: host.alias })}
               >
                 <SquareTerminal />
               </Button>
             </Tooltip>
-            <Tooltip content="Browse files (SFTP)">
+            <Tooltip content={tr("Browse files (SFTP)")}>
               <Button
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => useTabs.getState().openFiles(host)}
-                aria-label={`Browse files on ${host.alias}`}
+                aria-label={tr("Browse files on {name}", { name: host.alias })}
               >
                 <FolderTree />
               </Button>
             </Tooltip>
-            <Tooltip content="Test connection">
+            <Tooltip content={tr("Test connection")}>
               <Button
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => openEditor(host, true)}
-                aria-label={`Test ${host.alias}`}
+                aria-label={tr("Test {name}", { name: host.alias })}
               >
                 <Plug />
               </Button>
             </Tooltip>
-            <Tooltip content="Edit">
+            <Tooltip content={tr("Edit")}>
               <Button
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => openEditor(host)}
-                aria-label={`Edit ${host.alias}`}
+                aria-label={tr("Edit {name}", { name: host.alias })}
               >
                 <Pencil />
               </Button>
             </Tooltip>
-            <Tooltip content="Delete">
+            <Tooltip content={tr("Delete")}>
               <Button
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => void deleteHost(host)}
-                aria-label={`Delete ${host.alias}`}
+                aria-label={tr("Delete {name}", { name: host.alias })}
                 className="hover:text-destructive"
               >
                 <Trash2 />
@@ -230,19 +237,19 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => useTabs.getState().openTerminal(host)}>
-          <SquareTerminal /> Open terminal
+          <SquareTerminal /> {tr("Open terminal")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => useTabs.getState().split("row", host)}>
-          <Columns2 /> Open in split
+          <Columns2 /> {tr("Open in split")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => useTabs.getState().openFiles(host)}>
-          <FolderTree /> Browse files
+          <FolderTree /> {tr("Browse files")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host, true)}>
-          <Plug /> Test connection
+          <Plug /> {tr("Test connection")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host)}>
-          <Pencil /> Edit…
+          <Pencil /> {tr("Edit…")}
         </ContextMenuItem>
         <MoveMenu host={host} />
         <ContextMenuSeparator />
@@ -250,7 +257,7 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
           variant="destructive"
           onSelect={() => void deleteHost(host)}
         >
-          <Trash2 /> Delete…
+          <Trash2 /> {tr("Delete…")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -310,11 +317,11 @@ function FolderNode({
               {hosts.length || ""}
             </span>
             <span className="ml-auto hidden group-hover:flex">
-              <Tooltip content="New host in this folder">
+              <Tooltip content={tr("New host in this folder")}>
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={`New host in ${name}`}
+                  aria-label={tr("New host in {name}", { name })}
                   onClick={(e) => {
                     e.stopPropagation();
                     useHosts.getState().newHostIn(name);
@@ -328,14 +335,14 @@ function FolderNode({
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem onSelect={() => useHosts.getState().newHostIn(name)}>
-            <Plus /> New host here…
+            <Plus /> {tr("New host here…")}
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => void renameFolder(name)}>
-            <Pencil /> Rename folder…
+            <Pencil /> {tr("Rename folder…")}
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => void removeFolder(name)}>
-            <FolderMinus /> Remove folder
+            <FolderMinus /> {tr("Remove folder")}
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
@@ -346,7 +353,7 @@ function FolderNode({
           ))}
           {hosts.length === 0 && (
             <p className="py-1 pl-9 text-[12px] text-muted-foreground">
-              Drag hosts here
+              {tr("Drag hosts here")}
             </p>
           )}
         </div>
@@ -376,35 +383,35 @@ export function HostsPanel() {
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-10 shrink-0 items-center justify-between border-b px-3">
         <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          Hosts {hosts.length > 0 && `· ${hosts.length}`}
+          {tr("Hosts")} {hosts.length > 0 && `· ${hosts.length}`}
         </span>
         <span className="flex items-center">
-          <Tooltip content="Import ~/.ssh/config">
+          <Tooltip content={tr("Import ~/.ssh/config")}>
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => void importSshConfig()}
-              aria-label="Import SSH config"
+              aria-label={tr("Import SSH config")}
             >
               <FileDown />
             </Button>
           </Tooltip>
-          <Tooltip content="New folder">
+          <Tooltip content={tr("New folder")}>
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => void newFolder()}
-              aria-label="New folder"
+              aria-label={tr("New folder")}
             >
               <FolderPlus />
             </Button>
           </Tooltip>
-          <Tooltip content="New host">
+          <Tooltip content={tr("New host")}>
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => openEditor(null)}
-              aria-label="New host"
+              aria-label={tr("New host")}
             >
               <Plus />
             </Button>
@@ -419,7 +426,7 @@ export function HostsPanel() {
             <Input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter hosts"
+              placeholder={tr("Filter hosts")}
               className="h-7 pl-7"
             />
           </div>
@@ -431,13 +438,14 @@ export function HostsPanel() {
           <span className="flex size-9 items-center justify-center rounded-lg bg-muted">
             <Server className="size-4 text-muted-foreground" />
           </span>
-          <p className="font-medium">No hosts yet</p>
+          <p className="font-medium">{tr("No hosts yet")}</p>
           <p className="text-xs text-muted-foreground">
-            Add a server or import your{" "}
-            <span className="font-mono">~/.ssh/config</span>.
+            {trRich("Add a server or import your {path}.", {
+              path: <span className="font-mono">~/.ssh/config</span>,
+            })}
           </p>
           <Button size="sm" className="mt-2" onClick={() => openEditor(null)}>
-            <Plus /> New host
+            <Plus /> {tr("New host")}
           </Button>
         </div>
       ) : (
@@ -467,7 +475,7 @@ export function HostsPanel() {
             ))}
           {shown.length === 0 && (
             <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-              No hosts match “{filter}”
+              {tr("No hosts match “{filter}”", { filter })}
             </p>
           )}
         </div>

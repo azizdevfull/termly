@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { ask } from "@/components/ask-dialog";
 import { useHosts, type Host } from "@/lib/hosts";
+import { tr, trError } from "@/lib/i18n";
 
 const KEY = "termly.folders";
 
@@ -63,7 +64,7 @@ export async function moveTo(ids: string[], folder: string | null) {
         collapsed: without(s.collapsed, name),
       }));
   } catch (e) {
-    toast.error("Could not move the host", { description: String(e) });
+    toast.error(tr("Could not move the host"), { description: trError(e) });
   }
 }
 
@@ -74,14 +75,14 @@ export async function askFolderName(
 ): Promise<string | null> {
   const name = await ask({
     title,
-    confirm: initial ? "Rename" : "Create",
-    input: { placeholder: "Folder name", initial },
+    confirm: initial ? tr("Rename") : tr("Create"),
+    input: { placeholder: tr("Folder name"), initial },
   });
   return name?.trim().slice(0, 64) || null;
 }
 
 export async function newFolder() {
-  const name = await askFolderName("New folder");
+  const name = await askFolderName(tr("New folder"));
   if (!name) return;
   const used = useHosts.getState().hosts.some((h) => h.folder === name);
   useFolders.setState((s) => ({
@@ -91,7 +92,7 @@ export async function newFolder() {
 }
 
 export async function renameFolder(name: string) {
-  const to = await askFolderName(`Rename folder "${name}"`, name);
+  const to = await askFolderName(tr('Rename folder "{name}"', { name }), name);
   if (!to || to === name) return;
   useFolders.setState((s) => ({
     collapsed: s.collapsed.includes(name)
@@ -113,9 +114,12 @@ export async function removeFolder(name: string) {
     .map((h) => h.id);
   if (ids.length) {
     const ok = await ask({
-      title: `Remove folder "${name}"?`,
-      description: `Its ${ids.length} host(s) move to the top level. Nothing is deleted.`,
-      confirm: "Remove folder",
+      title: tr('Remove folder "{name}"?', { name }),
+      description: tr(
+        "Its {n} host(s) move to the top level. Nothing is deleted.",
+        { n: ids.length },
+      ),
+      confirm: tr("Remove folder"),
     });
     if (ok === null) return;
   }

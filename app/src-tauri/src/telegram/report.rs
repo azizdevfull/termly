@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 
 use super::{escape, shorten};
+use crate::i18n::{tr, trf};
 
 /// Telegram refuses messages longer than this, counted after HTML parsing.
 pub const MESSAGE_LIMIT: usize = 4096;
@@ -62,21 +63,29 @@ impl Entry {
     /// `exit 0 · 1.2s`, `failed: …`, `denied by policy: …`.
     pub fn outcome(&self) -> String {
         let took = self.duration_ms.map(duration).unwrap_or_default();
-        let error = self.error.as_deref().unwrap_or("no reason given");
+        let error = self
+            .error
+            .as_deref()
+            .map_or(tr("no reason given", "sababi aytilmagan"), known);
         match self.status.as_str() {
             "done" => {
-                let exit = self
-                    .exit_status
-                    .map_or_else(|| "no exit status".to_owned(), |s| format!("exit {s}"));
+                let exit = self.exit_status.map_or_else(
+                    || tr("no exit status", "chiqish kodi yoʻq").to_owned(),
+                    |s| trf!("exit {s}", "chiqish kodi {s}"),
+                );
                 join(&[exit, took])
             }
-            "failed" => join(&[format!("failed: {error}"), took]),
+            "failed" => join(&[trf!("failed: {error}", "xato: {error}"), took]),
             "denied" => match self.decided_by.as_deref() {
-                Some(by) => format!("denied ({by}): {error}"),
-                None => format!("denied: {error}"),
+                Some(by) => trf!(
+                    "denied ({}): {error}",
+                    "rad etildi ({}): {error}",
+                    known(by)
+                ),
+                None => trf!("denied: {error}", "rad etildi: {error}"),
             },
-            "waiting-approval" => "waiting for approval".into(),
-            _ => "running".into(),
+            "waiting-approval" => tr("waiting for approval", "tasdiq kutilmoqda").into(),
+            _ => tr("running", "bajarilmoqda").into(),
         }
     }
 
@@ -87,6 +96,28 @@ impl Entry {
             escape(&self.agent)
         )
     }
+}
+
+/// The reasons and deciders Termly itself records, in the user's language.
+/// They are logged in English because agents get them too.
+pub fn known(text: &str) -> &str {
+    let uz = match text {
+        "user" => "siz",
+        "policy" => "siyosat",
+        "timeout" => "vaqt tugadi",
+        "kill switch" => "favqulodda oʻchirgich",
+        "denied by the user" => "siz rad etdingiz",
+        "denied from Telegram" => "Telegramʼdan rad etildi",
+        "timed out waiting for the user" => "javobingizni kutish vaqti tugadi",
+        "cancelled" => "bekor qilindi",
+        "stopped by the kill switch" => "favqulodda oʻchirgich toʻxtatdi",
+        "agent access was turned off" => "agentlar ruxsati oʻchirildi",
+        "this agent was turned off" => "bu agent oʻchirildi",
+        "this agent's token was replaced" => "bu agentning tokeni almashtirildi",
+        "this agent was removed" => "bu agent olib tashlandi",
+        _ => return text,
+    };
+    if crate::i18n::is_uz() { uz } else { text }
 }
 
 fn join(parts: &[String]) -> String {
@@ -111,10 +142,10 @@ pub fn duration(ms: u64) -> String {
 pub fn ago(ts: u64, now: u64) -> String {
     let s = now.saturating_sub(ts) / 1000;
     match s {
-        0..60 => "just now".into(),
-        60..3600 => format!("{}m ago", s / 60),
-        3600..86_400 => format!("{}h ago", s / 3600),
-        _ => format!("{}d ago", s / 86_400),
+        0..60 => tr("just now", "hozirgina").into(),
+        60..3600 => trf!("{}m ago", "{} daqiqa oldin", s / 60),
+        3600..86_400 => trf!("{}h ago", "{} soat oldin", s / 3600),
+        _ => trf!("{}d ago", "{} kun oldin", s / 86_400),
     }
 }
 
@@ -124,7 +155,7 @@ fn output_block(entry: &Entry, max: usize) -> String {
         Some(out) if !out.trim().is_empty() => {
             format!("<pre>{}</pre>", escape(&shorten(out, max)))
         }
-        Some(_) => "<i>(no output)</i>".into(),
+        Some(_) => tr("<i>(no output)</i>", "<i>(natija matni yoʻq)</i>").into(),
         None => String::new(),
     }
 }
@@ -145,7 +176,7 @@ pub fn result_text(before: &str, entry: &Entry) -> String {
             text.push('\n');
             text.push_str(&output_block(entry, room));
         } else {
-            text.push_str("\n<i>Output: /history</i>");
+            text.push_str(tr("\n<i>Output: /history</i>", "\n<i>Natija: /history</i>"));
         }
     }
     text
@@ -153,8 +184,9 @@ pub fn result_text(before: &str, entry: &Entry) -> String {
 
 /// A command that ran without asking, sent when notifications are on.
 pub fn notice_text(entry: &Entry) -> String {
-    let mut text = format!(
+    let mut text = trf!(
         "{} <b>{}</b> · {}\n<b>Action:</b> {}\n<pre>{}</pre>\n{}",
+        "{} <b>{}</b> · {}\n<b>Amal:</b> {}\n<pre>{}</pre>\n{}",
         entry.icon(),
         escape(&entry.outcome()),
         entry.who(),
@@ -171,7 +203,10 @@ pub fn notice_text(entry: &Entry) -> String {
 /// A numbered list, newest first; the numbers match the buttons.
 pub fn list_text(title: &str, entries: &[&Entry], now: u64) -> String {
     if entries.is_empty() {
-        return format!("<b>{title}</b>\n\nNothing yet.");
+        return trf!(
+            "<b>{title}</b>\n\nNothing yet.",
+            "<b>{title}</b>\n\nHali hech narsa yoʻq."
+        );
     }
     let mut text = format!("<b>{title}</b>\n");
     for (i, e) in entries.iter().enumerate() {
@@ -185,14 +220,18 @@ pub fn list_text(title: &str, entries: &[&Entry], now: u64) -> String {
             escape(&shorten(&e.detail, 160)),
         ));
     }
-    text.push_str("\nTap a number for the full output.");
+    text.push_str(tr(
+        "\nTap a number for the full output.",
+        "\nToʻliq natija uchun raqamni bosing.",
+    ));
     text
 }
 
 /// Everything about one entry.
 pub fn detail_text(entry: &Entry, now: u64) -> String {
-    let mut text = format!(
+    let mut text = trf!(
         "{} <b>{}</b>\n<b>Host:</b> {}\n<b>Agent:</b> {}\n<b>Action:</b> {}\n<b>When:</b> {}",
+        "{} <b>{}</b>\n<b>Host:</b> {}\n<b>Agent:</b> {}\n<b>Amal:</b> {}\n<b>Qachon:</b> {}",
         entry.icon(),
         escape(&entry.outcome()),
         escape(entry.host.as_deref().unwrap_or("-")),
@@ -202,17 +241,30 @@ pub fn detail_text(entry: &Entry, now: u64) -> String {
     );
     if let Some(by) = &entry.decided_by {
         let by = match by.as_str() {
-            "policy" => "ran without asking (policy)",
-            "user" if entry.edited => "approved by you, after editing",
-            "user" => "approved by you",
+            "policy" => tr(
+                "ran without asking (policy)",
+                "soʻramasdan bajarildi (siyosat)",
+            ),
+            "user" if entry.edited => {
+                tr("approved by you, after editing", "tahrirlab tasdiqladingiz")
+            }
+            "user" => tr("approved by you", "siz tasdiqladingiz"),
             other => other,
         };
         if entry.status != "denied" {
-            text.push_str(&format!("\n<b>Decided:</b> {}", escape(by)));
+            text.push_str(&trf!(
+                "\n<b>Decided:</b> {}",
+                "\n<b>Qaror:</b> {}",
+                escape(by)
+            ));
         }
     }
     if let Some(reason) = &entry.reason {
-        text.push_str(&format!("\n<b>Why:</b> {}", escape(&shorten(reason, 300))));
+        text.push_str(&trf!(
+            "\n<b>Why:</b> {}",
+            "\n<b>Sabab:</b> {}",
+            escape(&shorten(reason, 300))
+        ));
     }
     text.push_str(&format!(
         "\n<pre>{}</pre>",
@@ -220,7 +272,7 @@ pub fn detail_text(entry: &Entry, now: u64) -> String {
     ));
     let output = output_block(entry, DETAIL_OUTPUT);
     if !output.is_empty() {
-        text.push_str("\n<b>Output:</b>\n");
+        text.push_str(tr("\n<b>Output:</b>\n", "\n<b>Natija:</b>\n"));
         text.push_str(&output);
     }
     text
@@ -233,7 +285,11 @@ pub fn stats_text(entries: &[Entry], now: u64) -> String {
         .filter(|e| now.saturating_sub(e.ts) < 86_400_000)
         .collect();
     if day.is_empty() {
-        return "<b>📊 Last 24 hours</b>\n\nNo agent activity.".into();
+        return tr(
+            "<b>📊 Last 24 hours</b>\n\nNo agent activity.",
+            "<b>📊 Oxirgi 24 soat</b>\n\nAgent faolligi yoʻq.",
+        )
+        .into();
     }
     let count = |f: &dyn Fn(&Entry) -> bool| day.iter().filter(|e| f(e)).count();
     let ok = count(&|e| e.status == "done" && e.exit_status == Some(0));
@@ -241,18 +297,21 @@ pub fn stats_text(entries: &[Entry], now: u64) -> String {
     let failed = count(&|e| e.status == "failed");
     let denied = count(&|e| e.status == "denied");
     let by_you = count(&|e| e.decided_by.as_deref() == Some("user"));
-    let mut text = format!(
+    let mut text = trf!(
         "<b>📊 Last 24 hours</b>\n\n\
          Actions: <b>{}</b>\n✅ Succeeded: {ok}\n⚠️ Non-zero exit: {non_zero}\n\
          🔴 Failed: {failed}\n🚫 Denied: {denied}\n👆 Approved by you: {by_you}",
+        "<b>📊 Oxirgi 24 soat</b>\n\n\
+         Amallar: <b>{}</b>\n✅ Muvaffaqiyatli: {ok}\n⚠️ Noldan farqli chiqish kodi: {non_zero}\n\
+         🔴 Xato: {failed}\n🚫 Rad etilgan: {denied}\n👆 Siz tasdiqlagan: {by_you}",
         day.len()
     );
     for (title, key) in [
         (
-            "Hosts",
+            tr("Hosts", "Hostlar"),
             (|e: &Entry| e.host.clone().unwrap_or_default()) as fn(&Entry) -> String,
         ),
-        ("Agents", |e: &Entry| e.agent.clone()),
+        (tr("Agents", "Agentlar"), |e: &Entry| e.agent.clone()),
     ] {
         let mut counts: HashMap<String, usize> = HashMap::new();
         for e in &day {

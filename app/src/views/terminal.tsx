@@ -20,6 +20,7 @@ import { useTabs } from "@/lib/tabs";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 import { resolveScheme } from "@/lib/terminal-themes";
 import type { Theme } from "@/lib/theme";
+import { tr } from "@/lib/i18n";
 
 type Phase =
   | { state: "connecting" }
@@ -214,7 +215,7 @@ export function TerminalView({
           s.exitStatus === null &&
           useTerminalSettings.getState().autoReconnect
         ) {
-          term.write(DIM("[connection lost]"));
+          term.write(DIM(tr("[connection lost]")));
           retryLater();
         } else {
           setPhase({ state: "closed", exitStatus: s.exitStatus });
@@ -303,7 +304,8 @@ export function TerminalView({
 
       {phase.state === "connecting" && (
         <div className="pointer-events-none absolute top-3 right-4 flex items-center gap-2 rounded-md border bg-popover/90 px-2.5 py-1 text-xs text-muted-foreground shadow-sm">
-          <Loader2 className="size-3.5 animate-spin" /> Connecting to {title}…
+          <Loader2 className="size-3.5 animate-spin" />{" "}
+          {tr("Connecting to {name}…", { name: title })}
         </div>
       )}
 
@@ -311,19 +313,21 @@ export function TerminalView({
         <div className="absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-popover/95 px-4 py-2 text-[13px]">
           <WifiOff className="size-4 shrink-0 text-warning" />
           <span className="min-w-0 truncate">
-            Connection to {title} lost. Reconnecting in{" "}
-            {Math.max(0, Math.ceil((phase.at - now) / 1000))}s
+            {tr("Connection to {name} lost. Reconnecting in {s}s", {
+              name: title,
+              s: Math.max(0, Math.ceil((phase.at - now) / 1000)),
+            })}
             <span className="text-muted-foreground">
               {" "}
-              · attempt {phase.attempt}
+              · {tr("attempt {n}", { n: phase.attempt })}
             </span>
           </span>
           <span className="ml-auto flex shrink-0 gap-2">
             <Button variant="ghost" size="sm" onClick={stopRetrying}>
-              Stop
+              {tr("Stop")}
             </Button>
             <Button size="sm" onClick={() => reconnect()}>
-              <RotateCw /> Now
+              <RotateCw /> {tr("Now")}
             </Button>
           </span>
         </div>
@@ -332,20 +336,22 @@ export function TerminalView({
       {phase.state === "failed" && (
         <div className="absolute inset-0 flex items-center justify-center bg-background/70 p-6 backdrop-blur-[1px]">
           <div className="w-full max-w-md space-y-3 rounded-xl border bg-popover p-4 shadow-xl">
-            <p className="text-sm font-semibold">Could not open {title}</p>
+            <p className="text-sm font-semibold">
+              {tr("Could not open {name}", { name: title })}
+            </p>
             <TestResult
               test={{ state: "done", outcome: phase.failure }}
               onTrust={(fp, replace) => reconnect(fp, replace)}
             />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={editHost}>
-                <Pencil /> Edit host
+                <Pencil /> {tr("Edit host")}
               </Button>
               {/* Retrying gives the same answer until the key is trusted. */}
               {phase.failure.status !== "unknown-host-key" &&
                 phase.failure.status !== "host-key-changed" && (
                   <Button size="sm" onClick={() => reconnect()}>
-                    <RotateCw /> Retry
+                    <RotateCw /> {tr("Retry")}
                   </Button>
                 )}
             </div>
@@ -356,15 +362,16 @@ export function TerminalView({
       {phase.state === "closed" && (
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t bg-popover/95 px-4 py-2 text-[13px]">
           <span className="text-muted-foreground">
-            Session ended
-            {phase.exitStatus !== null && ` (exit ${phase.exitStatus})`}
+            {phase.exitStatus === null
+              ? tr("Session ended")
+              : tr("Session ended (exit {code})", { code: phase.exitStatus })}
           </span>
           <span className="ml-auto flex gap-2">
             <Button variant="ghost" size="sm" onClick={closePane}>
-              <X /> Close
+              <X /> {tr("Close")}
             </Button>
             <Button size="sm" onClick={() => reconnect()} autoFocus>
-              <RotateCw /> Reconnect
+              <RotateCw /> {tr("Reconnect")}
             </Button>
           </span>
         </div>

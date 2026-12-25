@@ -338,9 +338,10 @@ pub fn connect_request(
         if !state.secrets.has(&key) {
             return Ok(None);
         }
-        state
-            .unlock
-            .ensure(&format!("use the saved password for {user}@{address}"))?;
+        state.unlock.ensure(&crate::i18n::trf!(
+            "use the saved password for {user}@{address}",
+            "{user}@{address} uchun saqlangan parolni ishlatish"
+        ))?;
         Ok(state.secrets.get(&key))
     };
     let credentials = match expand_key_path(auth, state.home.as_deref()) {

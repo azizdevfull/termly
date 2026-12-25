@@ -4,6 +4,7 @@ import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { tr, trError } from "@/lib/i18n";
 
 export function StatusBar({ version }: { version: string | null }) {
   const hostCount = useHosts((s) => s.hosts.length);
@@ -16,24 +17,27 @@ export function StatusBar({ version }: { version: string | null }) {
   );
   return (
     <div className="flex h-6 shrink-0 items-center gap-3 border-t bg-rail px-3 text-[11.5px] text-muted-foreground">
-      <span>{hostCount === 0 ? "No hosts" : `${hostCount} host(s)`}</span>
+      <span>
+        {hostCount === 0 ? tr("No hosts") : tr("{n} host(s)", { n: hostCount })}
+      </span>
       <span className="ml-auto" />
-      <Tooltip content="AI activity (Ctrl Shift A)" side="top">
+      <Tooltip content={tr("AI activity (Ctrl Shift A)")} side="top">
         <button
           type="button"
           onClick={() => useMcp.getState().togglePanel()}
           className="flex items-center gap-1.5 rounded px-1 hover:bg-accent hover:text-foreground"
         >
           <Activity className="size-3" />
-          {busy > 0 ? `${busy} active` : "Activity"}
+          {busy > 0 ? tr("{n} active", { n: busy }) : tr("Activity")}
         </button>
       </Tooltip>
       <Tooltip
         content={
-          status?.error ??
-          (status?.running
-            ? `Agents connect to ${status.url}`
-            : "Connect an AI agent")
+          status?.error
+            ? trError(status.error)
+            : status?.running
+              ? tr("Agents connect to {url}", { url: status.url })
+              : tr("Connect an AI agent")
         }
         side="top"
       >
@@ -52,10 +56,10 @@ export function StatusBar({ version }: { version: string | null }) {
                   : "bg-muted-foreground/50",
             )}
           />
-          {status?.running ? "MCP on" : "MCP off"}
+          {status?.running ? tr("MCP on") : tr("MCP off")}
         </button>
       </Tooltip>
-      <Tooltip content="What's new" side="top">
+      <Tooltip content={tr("What's new")} side="top">
         <button
           type="button"
           onClick={() => useTabs.getState().openWhatsNew()}

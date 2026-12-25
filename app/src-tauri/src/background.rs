@@ -9,6 +9,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::i18n::tr;
 use crate::settings::Settings;
 
 const TRAY_ID: &str = "main";
@@ -64,18 +65,34 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) -> bool {
         .is_ok()
 }
 
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let open = tr("Open Termly", "Termlyʼni ochish");
+    let quit = tr("Quit Termly", "Termlyʼdan chiqish");
+    Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, MENU_OPEN, open, true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, MENU_QUIT, quit, true, None::<&str>)?,
+        ],
+    )
+}
+
+/// Rebuilds the tray menu after a language change.
+pub fn relabel_tray(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    if let Err(e) = tray_menu(app).and_then(|menu| tray.set_menu(Some(menu))) {
+        eprintln!("termly: could not update the tray menu: {e}");
+    }
+}
+
 pub fn add_tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY_ID).is_some() {
         return Ok(());
     }
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, MENU_OPEN, "Open Termly", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, MENU_QUIT, "Quit Termly", true, None::<&str>)?,
-        ],
-    )?;
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Termly")
         .menu(&menu)
@@ -137,8 +154,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if !HINT_SHOWN.swap(true, Ordering::Relaxed) {
         notify(
             app,
-            "Termly is still running",
-            "AI agents can still reach your servers. Open or quit Termly from its tray icon.",
+            tr("Termly is still running", "Termly hali ishlayapti"),
+            tr(
+                "AI agents can still reach your servers. Open or quit Termly from its tray icon.",
+                "AI agentlar serverlaringizga hali ham kira oladi. Termlyʼni trey belgisidan oching yoki yoping.",
+            ),
         );
     }
 }

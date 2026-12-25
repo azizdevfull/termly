@@ -25,6 +25,7 @@ import {
   type SnippetTarget,
 } from "@/lib/snippets";
 import { cn } from "@/lib/utils";
+import { tr, trRich } from "@/lib/i18n";
 
 interface Draft {
   id?: string;
@@ -44,11 +45,12 @@ export function SnippetsDialog() {
     >
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Snippets</DialogTitle>
+          <DialogTitle>{tr("Snippets")}</DialogTitle>
           <DialogDescription>
-            Commands you run often. Send one to the focused terminal with{" "}
-            <span className="font-mono">Ctrl Shift S</span>, or to every pane or
-            every open terminal at once.
+            {trRich(
+              "Commands you run often. Send one to the focused terminal with {keys}, or to every pane or every open terminal at once.",
+              { keys: <span className="font-mono">Ctrl Shift S</span> },
+            )}
           </DialogDescription>
         </DialogHeader>
         {open && <SnippetsBody />}
@@ -80,23 +82,23 @@ function SnippetsBody() {
                 <p className="truncate font-mono text-[11.5px] text-muted-foreground">
                   {s.command.split("\n")[0]}
                   {s.command.includes("\n") && " …"}
-                  {!s.run && " (no Enter)"}
+                  {!s.run && ` ${tr("(no Enter)")}`}
                 </p>
               </div>
               <Button
                 size="sm"
                 variant="ghost"
                 className="h-6 px-2 text-[11.5px]"
-                title="Run in the focused terminal"
+                title={tr("Run in the focused terminal")}
                 onClick={() => send(s, "pane")}
               >
-                <Play className="size-3.5" /> Run
+                <Play className="size-3.5" /> {tr("Run")}
               </Button>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                title="Run in every pane of this tab"
-                aria-label={`Run ${s.name} in every pane`}
+                title={tr("Run in every pane of this tab")}
+                aria-label={tr("Run {name} in every pane", { name: s.name })}
                 onClick={() => send(s, "tab")}
               >
                 <Layers />
@@ -104,8 +106,10 @@ function SnippetsBody() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                title="Run in every open terminal"
-                aria-label={`Run ${s.name} in every open terminal`}
+                title={tr("Run in every open terminal")}
+                aria-label={tr("Run {name} in every open terminal", {
+                  name: s.name,
+                })}
                 onClick={() => send(s, "all")}
               >
                 <Radio />
@@ -113,7 +117,7 @@ function SnippetsBody() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={`Edit ${s.name}`}
+                aria-label={tr("Edit {name}", { name: s.name })}
                 onClick={() => setDraft({ ...s })}
               >
                 <Pencil />
@@ -121,7 +125,7 @@ function SnippetsBody() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label={`Delete ${s.name}`}
+                aria-label={tr("Delete {name}", { name: s.name })}
                 onClick={() => {
                   useSnippets.getState().remove(s.id);
                   if (draft.id === s.id) setDraft(EMPTY);
@@ -134,8 +138,13 @@ function SnippetsBody() {
         </ul>
       ) : (
         <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-          No snippets yet. Add one below, e.g.{" "}
-          <span className="font-mono">docker compose logs -f --tail 100</span>.
+          {trRich("No snippets yet. Add one below, e.g. {example}.", {
+            example: (
+              <span className="font-mono">
+                docker compose logs -f --tail 100
+              </span>
+            ),
+          })}
         </p>
       )}
 
@@ -148,11 +157,11 @@ function SnippetsBody() {
           setDraft(EMPTY);
         }}
       >
-        <Label>{editing ? "Edit snippet" : "New snippet"}</Label>
+        <Label>{editing ? tr("Edit snippet") : tr("New snippet")}</Label>
         <Input
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          placeholder="Name, e.g. Tail nginx errors"
+          placeholder={tr("Name, e.g. Tail nginx errors")}
           maxLength={60}
         />
         <Textarea
@@ -171,7 +180,7 @@ function SnippetsBody() {
               onChange={(e) => setDraft({ ...draft, run: e.target.checked })}
               className={cn("size-3.5 accent-primary")}
             />
-            Press Enter after typing it
+            {tr("Press Enter after typing it")}
           </label>
           <span className="ml-auto flex gap-2">
             {editing && (
@@ -181,15 +190,15 @@ function SnippetsBody() {
                 variant="ghost"
                 onClick={() => setDraft(EMPTY)}
               >
-                Cancel
+                {tr("Cancel")}
               </Button>
             )}
             <Button type="submit" size="sm" disabled={!valid}>
               {editing ? (
-                "Save"
+                tr("Save")
               ) : (
                 <>
-                  <Plus /> Add snippet
+                  <Plus /> {tr("Add snippet")}
                 </>
               )}
             </Button>

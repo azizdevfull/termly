@@ -70,6 +70,7 @@ import { useHosts } from "@/lib/hosts";
 import type { OpenFailure } from "@/lib/sessions";
 import { useTabs, type FilesTab } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { tr, trError } from "@/lib/i18n";
 
 /** Drag data type of file rows: `{ tabId, side, dir, names }`. */
 const DRAG_FILES = "application/x-termly-files";
@@ -187,7 +188,7 @@ function FilePane({
       } catch (e) {
         if (wanted.current !== path) return;
         if (isLost(e)) onLost?.();
-        setError(String(e));
+        setError(trError(e));
         setPathInput(listing?.path ?? path ?? "");
       } finally {
         if (wanted.current === path) setLoading(false);
@@ -228,11 +229,12 @@ function FilePane({
   const dir = listing?.path ?? "";
   const names = [...selected].filter((n) => entries.some((e) => e.name === n));
 
-  const sendLabel = side === "local" ? "Upload" : "Download";
+  const sendLabel = side === "local" ? tr("Upload") : tr("Download");
+  const sendMany = side === "local" ? "Upload {n} items" : "Download {n} items";
 
   const fail = (what: string) => (e: unknown) => {
     if (isLost(e)) onLost?.();
-    toast.error(what, { description: String(e) });
+    toast.error(what, { description: trError(e) });
   };
 
   const edit = async (name: string) => {
@@ -242,12 +244,12 @@ function FilePane({
       await onEdit(join(dir, name), name);
     } catch (e) {
       if (isLost(e)) {
-        fail("Could not open the file")(e);
+        fail(tr("Could not open the file"))(e);
         return;
       }
       // Too large, not text, …: copying it over still works.
-      toast.error(`Could not open ${name}`, {
-        description: String(e),
+      toast.error(tr("Could not open {name}", { name }), {
+        description: trError(e),
         action: {
           label: sendLabel,
           onClick: () => onTransfer(side, dir, [name]),
@@ -268,23 +270,23 @@ function FilePane({
   const newFolder = async () => {
     if (!listing) return;
     const name = await ask({
-      title: "New folder",
-      description: `In ${dir}`,
-      confirm: "Create",
-      input: { placeholder: "Folder name" },
+      title: tr("New folder"),
+      description: tr("In {path}", { path: dir }),
+      confirm: tr("Create"),
+      input: { placeholder: tr("Folder name") },
     });
     if (!name) return;
     await ops
       .mkdir(dir, name)
       .then(() => load(dir))
       .then(() => setSelected(new Set([name])))
-      .catch(fail("Could not create the folder"));
+      .catch(fail(tr("Could not create the folder")));
   };
 
   const rename = async (from: string) => {
     const to = await ask({
-      title: `Rename ${from}`,
-      confirm: "Rename",
+      title: tr("Rename {name}", { name: from }),
+      confirm: tr("Rename"),
       input: { initial: from },
     });
     if (!to || to === from) return;
@@ -292,25 +294,28 @@ function FilePane({
       .rename(dir, from, to)
       .then(() => load(dir))
       .then(() => setSelected(new Set([to])))
-      .catch(fail("Could not rename"));
+      .catch(fail(tr("Could not rename")));
   };
 
   const remove = async (list: string[]) => {
     if (!list.length) return;
-    const where = side === "local" ? "this computer" : title;
+    const where = side === "local" ? tr("this computer") : title;
     const ok = await confirmDestructive({
       title:
         list.length === 1
-          ? `Delete ${list[0]}?`
-          : `Delete ${list.length} items?`,
-      description: `They are removed from ${where} for good, folders with everything inside. This cannot be undone.`,
-      confirm: "Delete",
+          ? tr("Delete {name}?", { name: list[0] })
+          : tr("Delete {n} items?", { n: list.length }),
+      description: tr(
+        "They are removed from {where} for good, folders with everything inside. This cannot be undone.",
+        { where },
+      ),
+      confirm: tr("Delete"),
     });
     if (!ok) return;
     await ops
       .remove(dir, list)
       .then(() => load(dir))
-      .catch(fail("Could not delete"));
+      .catch(fail(tr("Could not delete")));
   };
 
   const click = (e: MouseEvent, entry: Entry) => {
@@ -423,54 +428,58 @@ function FilePane({
         )}
         <span className="truncate text-[12px] font-semibold">{title}</span>
         <span className="ml-auto flex shrink-0 items-center">
-          <Tooltip content="Up one folder" shortcut="Backspace">
+          <Tooltip content={tr("Up one folder")} shortcut="Backspace">
             <Button
               size="icon-xs"
               variant="ghost"
               disabled={!listing?.parent}
               onClick={up}
-              aria-label="Up one folder"
+              aria-label={tr("Up one folder")}
             >
               <ArrowUp />
             </Button>
           </Tooltip>
-          <Tooltip content="Home folder">
+          <Tooltip content={tr("Home folder")}>
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => void load(null)}
-              aria-label="Home folder"
+              aria-label={tr("Home folder")}
             >
               <Home />
             </Button>
           </Tooltip>
-          <Tooltip content="Refresh" shortcut="F5">
+          <Tooltip content={tr("Refresh")} shortcut="F5">
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => void refresh()}
-              aria-label="Refresh"
+              aria-label={tr("Refresh")}
             >
               <RefreshCw className={cn(loading && "animate-spin")} />
             </Button>
           </Tooltip>
-          <Tooltip content="New folder">
+          <Tooltip content={tr("New folder")}>
             <Button
               size="icon-xs"
               variant="ghost"
               disabled={!listing}
               onClick={() => void newFolder()}
-              aria-label="New folder"
+              aria-label={tr("New folder")}
             >
               <FolderPlus />
             </Button>
           </Tooltip>
-          <Tooltip content={showHidden ? "Hide dotfiles" : "Show dotfiles"}>
+          <Tooltip
+            content={showHidden ? tr("Hide dotfiles") : tr("Show dotfiles")}
+          >
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={() => setShowHidden(!showHidden)}
-              aria-label={showHidden ? "Hide dotfiles" : "Show dotfiles"}
+              aria-label={
+                showHidden ? tr("Hide dotfiles") : tr("Show dotfiles")
+              }
               aria-pressed={showHidden}
             >
               {showHidden ? <Eye /> : <EyeOff />}
@@ -490,15 +499,15 @@ function FilePane({
             if (e.key === "Escape") setPathInput(dir);
           }}
           onBlur={() => setPathInput(dir)}
-          aria-label={`${title} path`}
+          aria-label={tr("{name} path", { name: title })}
           className="h-7 font-mono text-[12px]"
         />
       </div>
 
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_5.5rem_8.5rem] gap-2 border-b px-3 py-1 text-[11px] font-medium text-muted-foreground">
-        <span>Name</span>
-        <span className="text-right">Size</span>
-        <span>Modified</span>
+        <span>{tr("Name")}</span>
+        <span className="text-right">{tr("Size")}</span>
+        <span>{tr("Modified")}</span>
       </div>
 
       <ContextMenu>
@@ -508,7 +517,7 @@ function FilePane({
             tabIndex={0}
             role="listbox"
             aria-multiselectable
-            aria-label={`Files on ${title}`}
+            aria-label={tr("Files on {name}", { name: title })}
             onKeyDown={onKey}
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) setSelected(new Set());
@@ -533,10 +542,10 @@ function FilePane({
             {!error && listing && entries.length === 0 && (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
                 {listing.entries.length
-                  ? "Only dotfiles here"
-                  : "This folder is empty"}
+                  ? tr("Only dotfiles here")
+                  : tr("This folder is empty")}
                 <br />
-                Drag files here from the other side.
+                {tr("Drag files here from the other side.")}
               </p>
             )}
             {entries.map((entry) => {
@@ -599,7 +608,7 @@ function FilePane({
                   <ContextMenuItem
                     onSelect={() => void load(join(dir, names[0]))}
                   >
-                    <Folder /> Open
+                    <Folder /> {tr("Open")}
                   </ContextMenuItem>
                 )}
               {names.length === 1 &&
@@ -608,19 +617,21 @@ function FilePane({
                     shortcut="Enter"
                     onSelect={() => void edit(names[0])}
                   >
-                    <FilePen /> Edit
+                    <FilePen /> {tr("Edit")}
                   </ContextMenuItem>
                 )}
               <ContextMenuItem onSelect={() => onTransfer(side, dir, names)}>
-                <SendIcon /> {sendLabel}
-                {names.length > 1 && ` ${names.length} items`}
+                <SendIcon />{" "}
+                {names.length > 1
+                  ? tr(sendMany, { n: names.length })
+                  : sendLabel}
               </ContextMenuItem>
               {names.length === 1 && (
                 <ContextMenuItem
                   shortcut="F2"
                   onSelect={() => void rename(names[0])}
                 >
-                  <Pencil /> Rename…
+                  <Pencil /> {tr("Rename…")}
                 </ContextMenuItem>
               )}
               <ContextMenuSeparator />
@@ -629,16 +640,16 @@ function FilePane({
                 shortcut="Del"
                 onSelect={() => void remove(names)}
               >
-                <Trash2 /> Delete…
+                <Trash2 /> {tr("Delete…")}
               </ContextMenuItem>
             </>
           ) : (
             <>
               <ContextMenuItem onSelect={() => void newFolder()}>
-                <FolderPlus /> New folder…
+                <FolderPlus /> {tr("New folder…")}
               </ContextMenuItem>
               <ContextMenuItem onSelect={() => void refresh()}>
-                <RefreshCw /> Refresh
+                <RefreshCw /> {tr("Refresh")}
               </ContextMenuItem>
             </>
           )}
@@ -647,11 +658,13 @@ function FilePane({
 
       <div className="flex h-6 shrink-0 items-center gap-2 border-t px-3 text-[11px] text-muted-foreground">
         <span>
-          {entries.length} item{entries.length === 1 ? "" : "s"}
+          {tr(entries.length === 1 ? "{n} item" : "{n} items", {
+            n: entries.length,
+          })}
         </span>
         {names.length > 0 && (
           <span>
-            · {names.length} selected
+            · {tr("{n} selected", { n: names.length })}
             {selectedSize > 0 && ` (${formatSize(selectedSize)})`}
           </span>
         )}
@@ -700,8 +713,8 @@ function TransferRow({ t }: { t: Transfer }) {
           <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
             {t.state === "running" &&
               `${formatSize(t.done)} / ${formatSize(t.total)} ${speed(t)}`}
-            {t.state === "done" && `${formatSize(t.done)} · done`}
-            {t.state === "cancelled" && "cancelled"}
+            {t.state === "done" && `${formatSize(t.done)} · ${tr("done")}`}
+            {t.state === "cancelled" && tr("cancelled")}
           </span>
         </div>
         {t.state === "running" && (
@@ -715,19 +728,19 @@ function TransferRow({ t }: { t: Transfer }) {
         {t.state === "failed" && (
           <p
             className="truncate text-[11.5px] text-destructive"
-            title={t.error}
+            title={t.error && trError(t.error)}
           >
-            {t.error}
+            {t.error && trError(t.error)}
           </p>
         )}
       </div>
       {t.state === "running" && (
-        <Tooltip content="Cancel">
+        <Tooltip content={tr("Cancel")}>
           <Button
             size="icon-xs"
             variant="ghost"
             onClick={() => void cancelTransfer(t.id)}
-            aria-label={`Cancel ${t.label}`}
+            aria-label={tr("Cancel {name}", { name: t.label })}
           >
             <X />
           </Button>
@@ -753,14 +766,14 @@ function Transfers({ tabId }: { tabId: string }) {
   return (
     <div className="flex max-h-44 shrink-0 flex-col border-t bg-sidebar">
       <div className="flex h-7 shrink-0 items-center px-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-        Transfers
+        {tr("Transfers")}
         {finished && (
           <button
             type="button"
             onClick={() => useTransfers.getState().clearFinished(tabId)}
             className="ml-auto font-normal tracking-normal normal-case hover:text-foreground"
           >
-            Clear finished
+            {tr("Clear finished")}
           </button>
         )}
       </div>
@@ -847,7 +860,9 @@ export function FilesView({ tab }: { tab: FilesTab }) {
     const toDir = to ?? dest?.path();
     if (!toDir) {
       toast.error(
-        `Open a folder on ${destSide === "local" ? "this computer" : tab.title} first`,
+        destSide === "local"
+          ? tr("Open a folder on this computer first")
+          : tr("Open a folder on {name} first", { name: tab.title }),
       );
       return;
     }
@@ -870,11 +885,14 @@ export function FilesView({ tab }: { tab: FilesTab }) {
       const ok = await ask({
         title:
           clash.length === 1
-            ? `Replace ${clash[0]}?`
-            : `Replace ${clash.length} items?`,
-        description: `Already in ${toDir}. Files are overwritten; folders are merged, and files in them with the same name are overwritten.`,
+            ? tr("Replace {name}?", { name: clash[0] })
+            : tr("Replace {n} items?", { n: clash.length }),
+        description: tr(
+          "Already in {path}. Files are overwritten; folders are merged, and files in them with the same name are overwritten.",
+          { path: toDir },
+        ),
         detail: clash.length > 1 ? clash.join("\n") : undefined,
-        confirm: "Replace",
+        confirm: tr("Replace"),
         danger: true,
       });
       if (ok === null) return;
@@ -890,14 +908,16 @@ export function FilesView({ tab }: { tab: FilesTab }) {
         names,
       });
       if (end.state === "failed")
-        toast.error(upload ? "Upload failed" : "Download failed", {
-          description: end.error,
+        toast.error(upload ? tr("Upload failed") : tr("Download failed"), {
+          description: end.error && trError(end.error),
         });
       // The folder that was copied into, and any partial result.
       void pane(destSide)?.refresh();
     } catch (e) {
       if (isLost(e)) onLost();
-      toast.error("Could not start the transfer", { description: String(e) });
+      toast.error(tr("Could not start the transfer"), {
+        description: trError(e),
+      });
     }
   };
 
@@ -911,7 +931,7 @@ export function FilesView({ tab }: { tab: FilesTab }) {
       side,
       hostId: remoteSide ? tab.hostId : null,
       sftpId: remoteSide ? sftpId : null,
-      title: remoteSide ? tab.title : "This computer",
+      title: remoteSide ? tab.title : tr("This computer"),
       name,
       path: file.path,
       file,
@@ -930,7 +950,7 @@ export function FilesView({ tab }: { tab: FilesTab }) {
           ref={localPane}
           tabId={tab.id}
           side="local"
-          title="This computer"
+          title={tr("This computer")}
           ops={localOps}
           onTransfer={(...a) => void transfer(...a)}
           onEdit={(path, name) => edit("local", path, name)}
@@ -956,8 +976,8 @@ export function FilesView({ tab }: { tab: FilesTab }) {
           {phase.state === "connecting" && (
             <div className="absolute inset-0 flex items-center justify-center">
               <span className="flex items-center gap-2 rounded-md border bg-popover px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
-                <Loader2 className="size-3.5 animate-spin" /> Connecting to{" "}
-                {tab.title}…
+                <Loader2 className="size-3.5 animate-spin" />{" "}
+                {tr("Connecting to {name}…", { name: tab.title })}
               </span>
             </div>
           )}
@@ -966,7 +986,7 @@ export function FilesView({ tab }: { tab: FilesTab }) {
             <div className="absolute inset-0 flex items-center justify-center p-6">
               <div className="w-full max-w-md space-y-3 rounded-xl border bg-popover p-4 shadow-xl">
                 <p className="text-sm font-semibold">
-                  Could not open files on {tab.title}
+                  {tr("Could not open files on {name}", { name: tab.title })}
                 </p>
                 <TestResult
                   test={{ state: "done", outcome: phase.failure }}
@@ -974,12 +994,12 @@ export function FilesView({ tab }: { tab: FilesTab }) {
                 />
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" onClick={editHost}>
-                    <Pencil /> Edit host
+                    <Pencil /> {tr("Edit host")}
                   </Button>
                   {phase.failure.status !== "unknown-host-key" &&
                     phase.failure.status !== "host-key-changed" && (
                       <Button size="sm" onClick={() => reconnect()}>
-                        <RotateCw /> Retry
+                        <RotateCw /> {tr("Retry")}
                       </Button>
                     )}
                 </div>
@@ -991,10 +1011,10 @@ export function FilesView({ tab }: { tab: FilesTab }) {
             <div className="absolute inset-x-0 top-0 flex items-center gap-3 border-b bg-popover/95 px-4 py-2 text-[13px]">
               <WifiOff className="size-4 shrink-0 text-warning" />
               <span className="min-w-0 truncate">
-                Connection to {tab.title} lost
+                {tr("Connection to {name} lost", { name: tab.title })}
               </span>
               <Button size="sm" className="ml-auto" onClick={() => reconnect()}>
-                <RotateCw /> Reconnect
+                <RotateCw /> {tr("Reconnect")}
               </Button>
             </div>
           )}

@@ -17,9 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Badge, Tooltip } from "@/components/ui/misc";
 import { toolLabel, useMcp, type Activity } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
+import { dateLocale, tr, trError, trKnown } from "@/lib/i18n";
 
 const time = (ts: number) =>
-  new Date(ts).toLocaleTimeString([], {
+  new Date(ts).toLocaleTimeString(dateLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -66,7 +67,9 @@ function Row({ a }: { a: Activity }) {
             </Badge>
           )}
           <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
-            {sameDay(a.ts) ? time(a.ts) : new Date(a.ts).toLocaleDateString()}
+            {sameDay(a.ts)
+              ? time(a.ts)
+              : new Date(a.ts).toLocaleDateString(dateLocale())}
           </span>
         </span>
         <span
@@ -81,39 +84,39 @@ function Row({ a }: { a: Activity }) {
       {open && (
         <div className="space-y-2 px-3 pb-3 pl-9 text-[12px]">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
-            <dt>Agent</dt>
+            <dt>{tr("Agent")}</dt>
             <dd className="text-foreground">{a.agent}</dd>
             {a.reason && (
               <>
-                <dt>Reason</dt>
+                <dt>{tr("Reason")}</dt>
                 <dd className="text-foreground">{a.reason}</dd>
               </>
             )}
             {a.decidedBy && (
               <>
-                <dt>Decided by</dt>
+                <dt>{tr("Decided by")}</dt>
                 <dd className="text-foreground">
-                  {a.decidedBy}
-                  {a.edited && " (command edited)"}
+                  {trKnown(a.decidedBy)}
+                  {a.edited && ` ${tr("(command edited)")}`}
                 </dd>
               </>
             )}
             {a.exitStatus !== null && (
               <>
-                <dt>Exit</dt>
+                <dt>{tr("Exit")}</dt>
                 <dd className="text-foreground">{a.exitStatus}</dd>
               </>
             )}
             {a.durationMs !== null && (
               <>
-                <dt>Took</dt>
+                <dt>{tr("Took")}</dt>
                 <dd className="text-foreground">
                   {(a.durationMs / 1000).toFixed(1)}s
                 </dd>
               </>
             )}
           </dl>
-          {a.error && <p className="text-destructive">{a.error}</p>}
+          {a.error && <p className="text-destructive">{trError(a.error)}</p>}
           {a.output && (
             <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
               {a.output}
@@ -150,15 +153,19 @@ export function ActivityPanel() {
     <div className="flex h-full min-w-0 flex-col bg-rail">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3">
         <Bot className="size-4 text-primary" />
-        <span className="text-[13px] font-semibold">AI activity</span>
+        <span className="text-[13px] font-semibold">{tr("AI activity")}</span>
         {busy > 0 && (
           <Badge variant="outline" className="tabular-nums">
-            {busy} active
+            {tr("{n} active", { n: busy })}
           </Badge>
         )}
         <span className="ml-auto flex items-center gap-1">
           {status?.running && (
-            <Tooltip content="Kill switch: turn agent access off and cancel everything">
+            <Tooltip
+              content={tr(
+                "Kill switch: turn agent access off and cancel everything",
+              )}
+            >
               <Button
                 size="sm"
                 variant="destructive"
@@ -167,18 +174,18 @@ export function ActivityPanel() {
                   void useMcp
                     .getState()
                     .kill()
-                    .then(() => toast.success("All agent access stopped"))
-                    .catch((e: unknown) => toast.error(String(e)))
+                    .then(() => toast.success(tr("All agent access stopped")))
+                    .catch((e: unknown) => toast.error(trError(e)))
                 }
               >
-                <OctagonX /> Stop all
+                <OctagonX /> {tr("Stop all")}
               </Button>
             </Tooltip>
           )}
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Close"
+            aria-label={tr("Close")}
             onClick={() => useMcp.getState().togglePanel(false)}
           >
             <X />
@@ -190,21 +197,21 @@ export function ActivityPanel() {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search tool, host, command…"
+          placeholder={tr("Search tool, host, command…")}
           className="h-8 pl-7 text-[13px]"
         />
       </div>
       {rows.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-[13px] text-muted-foreground">
           <Bot className="size-6 opacity-50" />
-          {query ? "Nothing matches." : "No agent activity yet."}
+          {query ? tr("Nothing matches.") : tr("No agent activity yet.")}
           {!query && !status?.running && (
             <Button
               size="sm"
               variant="outline"
               onClick={() => useMcp.getState().openConnect(true)}
             >
-              Connect an agent
+              {tr("Connect an agent")}
             </Button>
           )}
         </div>

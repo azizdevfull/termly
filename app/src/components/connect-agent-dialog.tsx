@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { useMcp, type AgentToken, type McpStatus } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
+import { tr, trError, trRich } from "@/lib/i18n";
 
 type Client = "claude-code" | "claude-desktop" | "cursor" | "other";
 type Tab = "agents" | "rules";
@@ -52,14 +53,16 @@ function snippet(
   switch (client) {
     case "claude-code":
       return {
-        where: "Run in a terminal:",
+        where: tr("Run in a terminal:"),
         text: `claude mcp add --transport http --scope user termly ${s.url} --header "Authorization: ${auth}"`,
       };
     case "claude-desktop":
       return {
-        where: isMac
-          ? "Add to ~/Library/Application Support/Claude/claude_desktop_config.json, then restart Claude Desktop:"
-          : "Add to %APPDATA%\\Claude\\claude_desktop_config.json, then restart Claude Desktop:",
+        where: tr("Add to {path}, then restart Claude Desktop:", {
+          path: isMac
+            ? "~/Library/Application Support/Claude/claude_desktop_config.json"
+            : "%APPDATA%\\Claude\\claude_desktop_config.json",
+        }),
         text: JSON.stringify(
           {
             mcpServers: {
@@ -75,7 +78,7 @@ function snippet(
       };
     case "cursor":
       return {
-        where: "Add to ~/.cursor/mcp.json:",
+        where: tr("Add to {path}:", { path: "~/.cursor/mcp.json" }),
         text: JSON.stringify(
           {
             mcpServers: {
@@ -88,7 +91,7 @@ function snippet(
       };
     case "other":
       return {
-        where: "Any MCP client with streamable HTTP:",
+        where: tr("Any MCP client with streamable HTTP:"),
         text: `URL:    ${s.url}\nHeader: Authorization: ${auth}`,
       };
   }
@@ -105,14 +108,14 @@ function CopyBlock({ text, shown }: { text: string; shown: string }) {
         size="icon-sm"
         variant="ghost"
         className="absolute top-1.5 right-1.5"
-        aria-label="Copy"
+        aria-label={tr("Copy")}
         onClick={() =>
           void navigator.clipboard.writeText(text).then(
             () => {
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             },
-            () => toast.error("Could not copy"),
+            () => toast.error(tr("Could not copy")),
           )
         }
       >
@@ -126,7 +129,7 @@ async function attempt(fn: () => Promise<unknown>) {
   try {
     await fn();
   } catch (e) {
-    toast.error(String(e));
+    toast.error(trError(e));
   }
 }
 
@@ -135,9 +138,11 @@ async function askName(title: string, initial = "") {
     title,
     description: initial
       ? undefined
-      : "Each agent gets its own token, shows up by this name in approvals and the activity log, and can be turned off on its own.",
-    confirm: initial ? "Rename" : "Add agent",
-    input: { placeholder: "e.g. Claude Code on laptop", initial },
+      : tr(
+          "Each agent gets its own token, shows up by this name in approvals and the activity log, and can be turned off on its own.",
+        ),
+    confirm: initial ? tr("Rename") : tr("Add agent"),
+    input: { placeholder: tr("e.g. Claude Code on laptop"), initial },
   });
   return name?.trim() || null;
 }
@@ -186,14 +191,14 @@ function AgentRow({
         }}
       >
         <Power className="size-3.5" />
-        {agent.enabled ? "On" : "Off"}
+        {agent.enabled ? tr("On") : tr("Off")}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={`${agent.name} options`}
+            aria-label={tr("{name} options", { name: agent.name })}
             onClick={(e) => e.stopPropagation()}
           >
             <MoreHorizontal />
@@ -202,44 +207,46 @@ function AgentRow({
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
           <DropdownMenuItem
             onSelect={() =>
-              void askName("Rename agent", agent.name).then((name) =>
+              void askName(tr("Rename agent"), agent.name).then((name) =>
                 name
                   ? attempt(() => mcp.updateAgent(agent.id, { name }))
                   : undefined,
               )
             }
           >
-            <Pencil /> Rename
+            <Pencil /> {tr("Rename")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() =>
               void confirmDestructive({
-                title: `New token for ${agent.name}?`,
-                description:
+                title: tr("New token for {name}?", { name: agent.name }),
+                description: tr(
                   "Its current setup stops working and anything it is doing now is stopped. Copy the new setup into the agent afterwards.",
-                confirm: "New token",
+                ),
+                confirm: tr("New token"),
               }).then((ok) =>
                 ok ? attempt(() => mcp.rotateAgent(agent.id)) : undefined,
               )
             }
           >
-            <RefreshCw /> New token
+            <RefreshCw /> {tr("New token")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
             onSelect={() =>
               void confirmDestructive({
-                title: `Remove ${agent.name}?`,
-                description:
+                title: tr("Remove {name}?", { name: agent.name }),
+                description: tr(
                   "Its token stops working at once and anything it is doing now is stopped. Its past activity stays in the log.",
-                confirm: "Remove",
+                ),
+                confirm: tr("Remove"),
               }).then((ok) =>
                 ok ? attempt(() => mcp.removeAgent(agent.id)) : undefined,
               )
             }
           >
-            <Trash2 /> Remove
+            <Trash2 /> {tr("Remove")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -255,7 +262,7 @@ function AgentsTab({ status }: { status: McpStatus }) {
     status.agents.find((a) => a.id === selectedId) ?? status.agents[0];
 
   const add = async () => {
-    const name = await askName("Add an agent");
+    const name = await askName(tr("Add an agent"));
     if (!name) return;
     await attempt(async () => {
       const created = await useMcp.getState().addAgent(name);
@@ -276,14 +283,14 @@ function AgentsTab({ status }: { status: McpStatus }) {
     <div className="space-y-4">
       <div className="space-y-2">
         <div className="flex items-center">
-          <Label>Agents</Label>
+          <Label>{tr("Agents")}</Label>
           <Button
             size="sm"
             variant="ghost"
             className="ml-auto"
             onClick={() => void add()}
           >
-            <Plus /> Add agent
+            <Plus /> {tr("Add agent")}
           </Button>
         </div>
         {status.agents.length > 0 ? (
@@ -302,7 +309,7 @@ function AgentsTab({ status }: { status: McpStatus }) {
           </ul>
         ) : (
           <p className="rounded-lg border border-dashed px-3 py-3 text-center text-xs text-muted-foreground">
-            No agents. Add one to get its setup.
+            {tr("No agents. Add one to get its setup.")}
           </p>
         )}
       </div>
@@ -310,7 +317,9 @@ function AgentsTab({ status }: { status: McpStatus }) {
       {agent && code && shown && (
         <div className="space-y-2">
           <Label>
-            Set up <span className="text-foreground">{agent.name}</span>
+            {trRich("Set up {name}", {
+              name: <span className="text-foreground">{agent.name}</span>,
+            })}
           </Label>
           <Segmented<Client>
             value={client}
@@ -318,8 +327,8 @@ function AgentsTab({ status }: { status: McpStatus }) {
             options={[
               { value: "claude-code", label: "Claude Code" },
               { value: "claude-desktop", label: "Claude Desktop" },
-              { value: "cursor", label: "Cursor" },
-              { value: "other", label: "Other" },
+              { value: "cursor", label: tr("Cursor") },
+              { value: "other", label: tr("Other") },
             ]}
           />
           <p className="pt-1 text-xs text-muted-foreground">{shown.where}</p>
@@ -327,8 +336,10 @@ function AgentsTab({ status }: { status: McpStatus }) {
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">
               {client === "claude-desktop"
-                ? "Claude Desktop starts Termly as a small bridge; keep the app open."
-                : "The token works like a password for this agent."}
+                ? tr(
+                    "Claude Desktop starts Termly as a small bridge; keep the app open.",
+                  )
+                : tr("The token works like a password for this agent.")}
             </span>
             <Button
               size="sm"
@@ -337,13 +348,15 @@ function AgentsTab({ status }: { status: McpStatus }) {
               onClick={() => setReveal((r) => !r)}
             >
               {reveal ? <EyeOff /> : <Eye />}
-              {reveal ? "Hide token" : "Show token"}
+              {reveal ? tr("Hide token") : tr("Show token")}
             </Button>
           </div>
           {!agent.enabled && (
             <p className="flex items-center gap-2 text-[12.5px] text-warning">
               <TriangleAlert className="size-4 shrink-0" />
-              This agent is off; Termly refuses its calls until you turn it on.
+              {tr(
+                "This agent is off; Termly refuses its calls until you turn it on.",
+              )}
             </p>
           )}
         </div>
@@ -363,7 +376,7 @@ export function ConnectAgentDialog() {
     try {
       await fn();
     } catch (e) {
-      toast.error(String(e));
+      toast.error(trError(e));
     } finally {
       setBusy(false);
     }
@@ -373,16 +386,17 @@ export function ConnectAgentDialog() {
     <Dialog open={open} onOpenChange={(o) => useMcp.getState().openConnect(o)}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>AI agents</DialogTitle>
+          <DialogTitle>{tr("AI agents")}</DialogTitle>
           <DialogDescription>
-            Agents reach your servers through Termly on this computer. They see
-            host aliases only, never addresses, keys or passwords.
+            {tr(
+              "Agents reach your servers through Termly on this computer. They see host aliases only, never addresses, keys or passwords.",
+            )}
           </DialogDescription>
         </DialogHeader>
 
         {!status ? (
           <p className="px-5 pb-5 text-sm text-muted-foreground">
-            Agent access is available in the desktop app.
+            {tr("Agent access is available in the desktop app.")}
           </p>
         ) : (
           <div className="space-y-4 overflow-y-auto px-5 pb-5">
@@ -401,11 +415,11 @@ export function ConnectAgentDialog() {
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="font-medium">
                   {status.running
-                    ? "Agent access is on"
-                    : "Agent access is off"}
+                    ? tr("Agent access is on")
+                    : tr("Agent access is off")}
                 </p>
                 <p className="truncate font-mono text-xs text-muted-foreground">
-                  {status.running ? status.url : "Agents cannot connect"}
+                  {status.running ? status.url : tr("Agents cannot connect")}
                 </p>
               </div>
               {status.running ? (
@@ -418,7 +432,7 @@ export function ConnectAgentDialog() {
                       void run(() => useMcp.getState().setEnabled(false))
                     }
                   >
-                    <Power /> Turn off
+                    <Power /> {tr("Turn off")}
                   </Button>
                   <Button
                     size="sm"
@@ -426,7 +440,7 @@ export function ConnectAgentDialog() {
                     disabled={busy}
                     onClick={() => void run(() => useMcp.getState().kill())}
                   >
-                    <OctagonX /> Stop all
+                    <OctagonX /> {tr("Stop all")}
                   </Button>
                 </>
               ) : (
@@ -437,7 +451,7 @@ export function ConnectAgentDialog() {
                     void run(() => useMcp.getState().setEnabled(true))
                   }
                 >
-                  <Power /> Turn on
+                  <Power /> {tr("Turn on")}
                 </Button>
               )}
             </div>
@@ -445,13 +459,13 @@ export function ConnectAgentDialog() {
             {status.notice && (
               <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[13px]">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-                {status.notice}
+                {trError(status.notice)}
               </p>
             )}
             {status.error && (
               <p className="flex items-start gap-2 text-[13px] text-destructive">
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                {status.error}
+                {trError(status.error)}
               </p>
             )}
 
@@ -459,8 +473,14 @@ export function ConnectAgentDialog() {
               value={tab}
               onChange={setTab}
               options={[
-                { value: "agents", label: `Agents (${status.agents.length})` },
-                { value: "rules", label: `Rules (${status.rules.length})` },
+                {
+                  value: "agents",
+                  label: tr("Agents ({n})", { n: status.agents.length }),
+                },
+                {
+                  value: "rules",
+                  label: tr("Rules ({n})", { n: status.rules.length }),
+                },
               ]}
             />
             {tab === "agents" ? (

@@ -3,6 +3,7 @@ import type { TextFile } from "@/lib/editor";
 import type { Side } from "@/lib/files";
 import type { Host } from "@/lib/hosts";
 import { useTerminalSettings } from "@/lib/terminal-settings";
+import { tr } from "@/lib/i18n";
 
 /** One terminal inside a tab. */
 export interface Pane {
@@ -86,9 +87,9 @@ interface TabsState {
 const welcome: Tab = { id: "welcome", kind: "welcome" };
 
 export function tabTitle(tab: Tab): string {
-  if (tab.kind === "welcome") return "Welcome";
-  if (tab.kind === "whats-new") return "What's new";
-  if (tab.kind === "files") return `${tab.title} · Files`;
+  if (tab.kind === "welcome") return tr("Welcome");
+  if (tab.kind === "whats-new") return tr("What's new");
+  if (tab.kind === "files") return tr("{name} · Files", { name: tab.title });
   if (tab.kind === "editor") return tab.name;
   const first = tab.panes[0]?.title ?? "Terminal";
   return tab.panes.length > 1 ? `${first} +${tab.panes.length - 1}` : first;

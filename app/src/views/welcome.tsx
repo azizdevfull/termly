@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
-import { Bot, FileDown, Plus, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  Bot,
+  FileDown,
+  Heart,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { BrandMark } from "@/components/brand";
+import { openSupport } from "@/components/support-dialog";
 import { Badge, Kbd } from "@/components/ui/misc";
 import { CHANGELOG } from "@/lib/changelog";
 import { useHosts } from "@/lib/hosts";
@@ -9,11 +17,12 @@ import { useMcp } from "@/lib/mcp";
 import { SHORTCUTS } from "@/lib/shortcuts";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
+import { tr, trKnown, trRich, type TextKey } from "@/lib/i18n";
 
 const actions: {
   icon: ReactNode;
-  title: string;
-  desc: string;
+  title: TextKey;
+  desc: TextKey;
   run?: () => void;
 }[] = [
   {
@@ -36,7 +45,7 @@ const actions: {
   },
 ];
 
-const shortcuts: [string, string][] = [
+const shortcuts: [string, TextKey][] = [
   ["Double-click", "Open a terminal on a host"],
   ...SHORTCUTS,
 ];
@@ -50,8 +59,9 @@ export function Welcome() {
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-semibold tracking-tight">Termly</h1>
             <p className="text-muted-foreground">
-              SSH client and safe MCP gateway · agents do the work, you keep the
-              keys
+              {tr(
+                "SSH client and safe MCP gateway · agents do the work, you keep the keys",
+              )}
             </p>
           </div>
           {CHANGELOG[0] && (
@@ -61,7 +71,7 @@ export function Welcome() {
               className="flex shrink-0 items-center gap-1.5 self-start rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground shadow-xs transition-colors hover:border-primary/50 hover:text-foreground"
             >
               <Sparkles className="size-3.5 text-primary" />
-              What&apos;s new in {CHANGELOG[0].version}
+              {tr("What's new in {version}", { version: CHANGELOG[0].version })}
             </button>
           )}
         </div>
@@ -84,12 +94,12 @@ export function Welcome() {
                 <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary [&_svg]:size-4">
                   {a.icon}
                 </span>
-                {!a.run && <Badge variant="outline">Soon</Badge>}
+                {!a.run && <Badge variant="outline">{tr("Soon")}</Badge>}
               </div>
               <span>
-                <span className="block font-medium">{a.title}</span>
+                <span className="block font-medium">{tr(a.title)}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {a.desc}
+                  {tr(a.desc)}
                 </span>
               </span>
             </button>
@@ -101,19 +111,42 @@ export function Welcome() {
             <ShieldCheck className="size-4" />
           </span>
           <div className="text-[13px]">
-            <p className="font-medium">How agents reach your servers</p>
+            <p className="font-medium">{tr("How agents reach your servers")}</p>
             <p className="mt-1 text-muted-foreground">
-              Agents see host aliases only, never keys or passwords. Each host
-              has a level: <span className="font-mono">read-only</span>,{" "}
-              <span className="font-mono">ask</span> or{" "}
-              <span className="font-mono">auto</span>. Dangerous commands always
-              wait for your approval, and every action is logged.
+              {trRich(
+                "Agents see host aliases only, never keys or passwords. Each host has a level: {readOnly}, {ask} or {auto}. Dangerous commands always wait for your approval, and every action is logged.",
+                {
+                  readOnly: (
+                    <span className="font-mono">{tr("read-only")}</span>
+                  ),
+                  ask: <span className="font-mono">{tr("ask")}</span>,
+                  auto: <span className="font-mono">{tr("auto")}</span>,
+                },
+              )}
             </p>
           </div>
         </div>
 
+        <button
+          type="button"
+          onClick={openSupport}
+          className="mt-3 flex w-full items-center gap-3 rounded-xl border bg-card p-4 text-left transition-colors hover:border-primary/50"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary">
+            <Heart className="size-4" />
+          </span>
+          <span className="text-[13px]">
+            <span className="block font-medium">{tr("Support Termly")}</span>
+            <span className="block text-muted-foreground">
+              {tr(
+                "Termly is free and open source. A star on GitHub helps other people find it.",
+              )}
+            </span>
+          </span>
+        </button>
+
         <h2 className="mt-10 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          Shortcuts
+          {tr("Shortcuts")}
         </h2>
         <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-2.5 text-[13px]">
           {shortcuts.map(([k, d]) => (
@@ -121,8 +154,8 @@ export function Welcome() {
               key={k}
               className="flex items-center justify-between border-b border-dashed pb-2"
             >
-              <span className="text-muted-foreground">{d}</span>
-              <Kbd>{k}</Kbd>
+              <span className="text-muted-foreground">{tr(d)}</span>
+              <Kbd>{trKnown(k)}</Kbd>
             </div>
           ))}
         </div>

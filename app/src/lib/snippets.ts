@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { sendToPanes } from "@/lib/sessions";
 import { activeTerminal, useTabs } from "@/lib/tabs";
+import { tr } from "@/lib/i18n";
 
 export interface Snippet {
   id: string;
@@ -96,10 +97,12 @@ function panesFor(target: SnippetTarget): string[] {
 export function runSnippet(s: Snippet, target: SnippetTarget = "pane") {
   const sent = sendToPanes(panesFor(target), snippetText(s));
   if (sent === 0) {
-    toast.error("No connected terminal to send it to", {
-      description: "Open a terminal first.",
+    toast.error(tr("No connected terminal to send it to"), {
+      description: tr("Open a terminal first."),
     });
   } else if (sent > 1) {
-    toast.success(`Sent "${s.name}" to ${sent} terminals`);
+    toast.success(
+      tr('Sent "{name}" to {n} terminals', { name: s.name, n: sent }),
+    );
   }
 }

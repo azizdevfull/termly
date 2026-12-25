@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
+import { tr, type TextKey } from "@/lib/i18n";
 
 export interface AgentToken {
   id: string;
@@ -212,7 +213,7 @@ export const useMcp = create<McpState>((set, get) => ({
   openConnect: (connectOpen) => set({ connectOpen }),
 }));
 
-export const TOOL_LABELS: Record<string, string> = {
+export const TOOL_LABELS: Record<string, TextKey> = {
   system_overview: "System overview",
   disk_usage: "Disk usage",
   processes: "Processes",
@@ -230,4 +231,5 @@ export const TOOL_LABELS: Record<string, string> = {
   docker_restart: "Restart container",
 };
 
-export const toolLabel = (t: string) => TOOL_LABELS[t] ?? t;
+export const toolLabel = (t: string) =>
+  t in TOOL_LABELS ? tr(TOOL_LABELS[t]) : t;

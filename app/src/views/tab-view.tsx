@@ -6,6 +6,7 @@ import { useTabs, type SplitDir, type TerminalTab } from "@/lib/tabs";
 import type { Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { TerminalView } from "@/views/terminal";
+import { tr, trRich } from "@/lib/i18n";
 
 const AREAS = "abcd";
 
@@ -49,9 +50,11 @@ export function TabView({
       {tab.broadcast && (
         <div className="flex h-7 shrink-0 items-center gap-2 border-b border-warning/40 bg-warning/12 px-3 text-xs text-warning">
           <Radio className="size-3.5" />
-          Broadcast on: typing goes to all {tab.panes.length} panes
+          {tr("Broadcast on: typing goes to all {n} panes", {
+            n: tab.panes.length,
+          })}
           <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            <Kbd>Ctrl Shift B</Kbd> to stop
+            {trRich("{keys} to stop", { keys: <Kbd>Ctrl Shift B</Kbd> })}
           </span>
         </div>
       )}
@@ -86,7 +89,7 @@ export function TabView({
                     size="icon-xs"
                     variant="ghost"
                     className="ml-auto size-5"
-                    aria-label={`Close ${p.title} pane`}
+                    aria-label={tr("Close {name} pane", { name: p.title })}
                     onMouseDown={(e) => e.stopPropagation()}
                     onClick={() => useTabs.getState().closePane(tab.id, p.id)}
                   >

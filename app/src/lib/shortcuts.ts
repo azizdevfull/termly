@@ -5,9 +5,10 @@ import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
 import { useTabs } from "@/lib/tabs";
 import { FONT_SIZE, useTerminalSettings } from "@/lib/terminal-settings";
+import { type TextKey } from "@/lib/i18n";
 
 /** Shown on the welcome screen; keep in sync with `handleShortcut`. */
-export const SHORTCUTS: [string, string][] = [
+export const SHORTCUTS: [string, TextKey][] = [
   ["Ctrl K", "Search hosts and actions"],
   ["Ctrl T", "Quick-open a terminal"],
   ["Ctrl W", "Close pane or tab"],

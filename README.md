@@ -155,6 +155,21 @@ cd app && npm run lint && npm run format:check && npm run build
 On Linux/WSL without GTK/WebKit packages, `./scripts/check-app-linux.sh`
 type-checks the Tauri crate (it cannot build the app).
 
+Texts in the app are in English in the code; `app/src/locales/uz.ts` holds
+their Uzbek translations, and a missing one fails the type check.
+
+## Support
+
+Termly is free and open source. If it is useful to you,
+[star it on GitHub](https://github.com/azizdevfull/termly): it helps other
+people find it. Problems and ideas go to
+[Issues](https://github.com/azizdevfull/termly/issues).
+
+Made by **Azizbek Isroilov**: [azizdevfull.uz](https://azizdevfull.uz) ·
+[GitHub](https://github.com/azizdevfull) ·
+[YouTube](https://www.youtube.com/@azizdevfull) ·
+[Telegram](https://t.me/isroilov_azizbek)
+
 ## License
 
 [Apache-2.0](LICENSE)

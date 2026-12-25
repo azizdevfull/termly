@@ -29,6 +29,14 @@ import {
 } from "@/lib/terminal-themes";
 import type { Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import {
+  LANGUAGES,
+  setLang,
+  tr,
+  trError,
+  useLang,
+  type Lang,
+} from "@/lib/i18n";
 
 export const useSettingsDialog = create<{ open: boolean }>(() => ({
   open: false,
@@ -43,6 +51,7 @@ const CHOICES: SchemeChoice[] = [
 
 export function SettingsDialog({ theme }: { theme: Theme }) {
   const open = useSettingsDialog((s) => s.open);
+  const lang = useLang((s) => s.lang);
   const settings = useTerminalSettings();
   const app = useAppSettings();
   const loadApp = useAppSettings((s) => s.load);
@@ -58,21 +67,36 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
     >
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Settings</DialogTitle>
+          <DialogTitle>{tr("Settings")}</DialogTitle>
           <DialogDescription>
-            Terminal appearance and app behaviour. Changes apply right away.
+            {tr(
+              "Terminal appearance and app behaviour. Changes apply right away.",
+            )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 overflow-y-auto px-5 pb-5">
           <section className="space-y-2">
-            <Label>Color scheme</Label>
+            <Label>{tr("Language")}</Label>
+            <div className="max-w-64">
+              <Segmented<Lang>
+                value={lang}
+                options={LANGUAGES}
+                onChange={(l) =>
+                  void setLang(l).catch((e: unknown) => toast.error(trError(e)))
+                }
+              />
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <Label>{tr("Color scheme")}</Label>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {CHOICES.map((id) => (
                 <SchemeCard
                   key={id}
                   scheme={resolveScheme(id, theme)}
-                  name={id === "auto" ? "Match app" : SCHEMES[id].name}
+                  name={id === "auto" ? tr("Match app") : SCHEMES[id].name}
                   selected={settings.scheme === id}
                   onSelect={() => settings.set({ scheme: id })}
                 />
@@ -82,12 +106,12 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
 
           <div className="grid gap-5 sm:grid-cols-2">
             <section className="space-y-2">
-              <Label>Font size</Label>
+              <Label>{tr("Font size")}</Label>
               <div className="flex h-8 items-center gap-2">
                 <Button
                   size="icon-sm"
                   variant="outline"
-                  aria-label="Smaller"
+                  aria-label={tr("Smaller")}
                   disabled={settings.fontSize <= FONT_SIZE.min}
                   onClick={() =>
                     settings.set({ fontSize: settings.fontSize - 1 })
@@ -101,7 +125,7 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
                 <Button
                   size="icon-sm"
                   variant="outline"
-                  aria-label="Larger"
+                  aria-label={tr("Larger")}
                   disabled={settings.fontSize >= FONT_SIZE.max}
                   onClick={() =>
                     settings.set({ fontSize: settings.fontSize + 1 })
@@ -112,14 +136,14 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
               </div>
             </section>
             <section className="space-y-2">
-              <Label>Cursor</Label>
+              <Label>{tr("Cursor")}</Label>
               <Segmented<CursorStyle>
                 value={settings.cursorStyle}
                 onChange={(cursorStyle) => settings.set({ cursorStyle })}
                 options={[
-                  { value: "bar", label: "Bar" },
-                  { value: "block", label: "Block" },
-                  { value: "underline", label: "Underline" },
+                  { value: "bar", label: tr("Bar") },
+                  { value: "block", label: tr("Block") },
+                  { value: "underline", label: tr("Underline") },
                 ]}
               />
             </section>
@@ -129,8 +153,10 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
             <Toggle
               checked={settings.autoReconnect}
               onChange={(autoReconnect) => settings.set({ autoReconnect })}
-              label="Reconnect automatically"
-              hint="When a connection drops, try again with growing pauses until it is back."
+              label={tr("Reconnect automatically")}
+              hint={tr(
+                "When a connection drops, try again with growing pauses until it is back.",
+              )}
             />
             <Toggle
               checked={settings.restoreTabs}
@@ -144,8 +170,10 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
                   }
                 }
               }}
-              label="Restore tabs on start"
-              hint="Reopen the tabs and split panes you had open last time."
+              label={tr("Restore tabs on start")}
+              hint={tr(
+                "Reopen the tabs and split panes you had open last time.",
+              )}
             />
           </section>
 
@@ -156,10 +184,12 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
                 onChange={(runInBackground) => {
                   app
                     .set({ runInBackground })
-                    .catch((e: unknown) => toast.error(String(e)));
+                    .catch((e: unknown) => toast.error(trError(e)));
                 }}
-                label="Keep running in the background"
-                hint="Closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approvals arrive as notifications. Quit from the tray icon."
+                label={tr("Keep running in the background")}
+                hint={tr(
+                  "Closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approvals arrive as notifications. Quit from the tray icon.",
+                )}
               />
               {UNLOCK_METHOD && (
                 <Toggle
@@ -167,10 +197,15 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
                   onChange={(requireUnlock) => {
                     app
                       .set({ requireUnlock })
-                      .catch((e: unknown) => toast.error(String(e)));
+                      .catch((e: unknown) => toast.error(trError(e)));
                   }}
-                  label={`Require ${UNLOCK_METHOD} for saved passwords`}
-                  hint={`Before Termly uses a saved password, key passphrase or sudo password, ${UNLOCK_METHOD} confirms it is you. One confirmation lasts 15 minutes.`}
+                  label={tr("Require {method} for saved passwords", {
+                    method: UNLOCK_METHOD,
+                  })}
+                  hint={tr(
+                    "Before Termly uses a saved password, key passphrase or sudo password, {method} confirms it is you. One confirmation lasts 15 minutes.",
+                    { method: UNLOCK_METHOD },
+                  )}
                 />
               )}
             </section>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Play, RefreshCw, Sparkles } from "lucide-react";
 import { openPalette } from "@/components/command-palette";
+import { openSupport } from "@/components/support-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge, Kbd } from "@/components/ui/misc";
@@ -19,6 +20,7 @@ import { useSnippets } from "@/lib/snippets";
 import { useTabs, type TerminalTab } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
+import { dateLocale, tr, type TextKey } from "@/lib/i18n";
 
 /** The terminal tab a "Try it" works on: the active one, else the newest. */
 function terminalTab(minPanes = 1): TerminalTab | undefined {
@@ -31,13 +33,13 @@ function terminalTab(minPanes = 1): TerminalTab | undefined {
 }
 
 /** "Try it" actions, by the id after `[try:` in CHANGELOG.md. */
-const TRY_IT: Record<string, { label: string; run: () => void }> = {
+const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
   split: {
     label: "Split a terminal",
     run: () => {
       const tab = terminalTab();
       if (!tab) {
-        toast.info("Open a terminal first, then split it");
+        toast.info(tr("Open a terminal first, then split it"));
         openPalette("hosts");
         return;
       }
@@ -50,8 +52,8 @@ const TRY_IT: Record<string, { label: string; run: () => void }> = {
     run: () => {
       const tab = terminalTab(2);
       if (!tab) {
-        toast.info("Broadcast needs a split terminal", {
-          description: "Split one with Ctrl+Shift+D first.",
+        toast.info(tr("Broadcast needs a split terminal"), {
+          description: tr("Split one with Ctrl+Shift+D first."),
         });
         return;
       }
@@ -63,6 +65,7 @@ const TRY_IT: Record<string, { label: string; run: () => void }> = {
     label: "Open snippets",
     run: () => useSnippets.getState().openDialog(true),
   },
+  support: { label: "Support Termly", run: openSupport },
   settings: { label: "Open settings", run: openSettings },
   agents: {
     label: "Open AI agents",
@@ -82,7 +85,7 @@ const TRY_IT: Record<string, { label: string; run: () => void }> = {
 
 const KIND: Record<
   ChangeKind,
-  { label: string; variant: "default" | "success" | "warning" }
+  { label: TextKey; variant: "default" | "success" | "warning" }
 > = {
   new: { label: "New", variant: "default" },
   improved: { label: "Improved", variant: "success" },
@@ -94,7 +97,7 @@ const ORDER: ChangeKind[] = ["new", "improved", "fixed"];
 function formatDate(date: string): string {
   const d = new Date(`${date}T00:00:00`);
   if (Number.isNaN(d.getTime())) return date;
-  return d.toLocaleDateString(undefined, {
+  return d.toLocaleDateString(dateLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -104,7 +107,7 @@ function formatDate(date: string): string {
 function summary(r: Release): string {
   return ORDER.map((k) => {
     const n = r.changes.filter((c) => c.kind === k).length;
-    return n ? `${n} ${KIND[k].label.toLowerCase()}` : "";
+    return n ? `${n} ${tr(KIND[k].label).toLowerCase()}` : "";
   })
     .filter(Boolean)
     .join(" · ");
@@ -143,9 +146,9 @@ function ChangeRow({ change }: { change: Change }) {
     <li className="flex items-start gap-3 py-2">
       <Badge
         variant={KIND[change.kind].variant}
-        className="mt-px w-[4.5rem] shrink-0 justify-center"
+        className="mt-px w-[5.5rem] shrink-0 justify-center"
       >
-        {KIND[change.kind].label}
+        {tr(KIND[change.kind].label)}
       </Badge>
       <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-muted-foreground">
         <ChangeText text={change.text} />
@@ -157,7 +160,7 @@ function ChangeRow({ change }: { change: Change }) {
           className="h-6 shrink-0 px-2 text-[11.5px]"
           onClick={action.run}
         >
-          <Play className="size-3" /> {action.label}
+          <Play className="size-3" /> {tr(action.label)}
         </Button>
       )}
     </li>
@@ -207,8 +210,8 @@ function ReleaseEntry({
         <span className="font-mono text-[15px] font-semibold tracking-tight">
           v{release.version}
         </span>
-        {current && <Badge variant="success">Installed</Badge>}
-        {latest && !current && <Badge>Latest</Badge>}
+        {current && <Badge variant="success">{tr("Installed")}</Badge>}
+        {latest && !current && <Badge>{tr("Latest")}</Badge>}
         <span className="text-xs text-muted-foreground">
           {formatDate(release.date)}
         </span>
@@ -251,11 +254,13 @@ export function WhatsNew({ version }: { version: string | null }) {
           </span>
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-semibold tracking-tight">
-              What&apos;s new
+              {tr("What's new")}
             </h1>
             <p className="text-[13px] text-muted-foreground">
-              {version ? `You have Termly ${version}. ` : ""}
-              Everything that changed, version by version.
+              {version
+                ? `${tr("You have Termly {version}.", { version })} `
+                : ""}
+              {tr("Everything that changed, version by version.")}
             </p>
           </div>
           <Button
@@ -264,7 +269,7 @@ export function WhatsNew({ version }: { version: string | null }) {
             onClick={() => void checkForUpdates(true)}
             disabled={!version}
           >
-            <RefreshCw /> Check for updates
+            <RefreshCw /> {tr("Check for updates")}
           </Button>
         </div>
 

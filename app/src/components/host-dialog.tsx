@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { folderNames } from "@/lib/folders";
 import { cn } from "@/lib/utils";
+import { tr, trError, trRich, type TextKey } from "@/lib/i18n";
 
 type AuthKind = AuthMethod["kind"];
 
@@ -82,7 +83,7 @@ function fromHost(h: Host): Form {
   };
 }
 
-const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
+const AUTH_OPTIONS: { value: AuthKind; label: TextKey }[] = [
   { value: "private-key", label: "Private key" },
   { value: "password", label: "Password" },
   { value: "agent", label: "Agent / default" },
@@ -90,8 +91,8 @@ const AUTH_OPTIONS: { value: AuthKind; label: string }[] = [
 
 const PERMISSION_OPTIONS: {
   value: PermissionLevel;
-  label: string;
-  hint: string;
+  label: TextKey;
+  hint: TextKey;
 }[] = [
   {
     value: "read-only",
@@ -110,7 +111,7 @@ const PERMISSION_OPTIONS: {
   },
 ];
 
-const SUDO_HINT: Record<SudoMode, string> = {
+const SUDO_HINT: Record<SudoMode, TextKey> = {
   "no-password":
     "Root commands work only where sudo needs no password (NOPASSWD in sudoers).",
   "login-password": "sudo gets the login password. Agents never see it.",
@@ -120,11 +121,11 @@ const SUDO_HINT: Record<SudoMode, string> = {
 /** The sudo modes that fit an auth method: "login" needs a login password. */
 function sudoOptions(authKind: AuthKind): { value: SudoMode; label: string }[] {
   return [
-    { value: "no-password", label: "No password" },
+    { value: "no-password", label: tr("No password") },
     ...(authKind === "password"
-      ? [{ value: "login-password" as const, label: "Login password" }]
+      ? [{ value: "login-password" as const, label: tr("Login password") }]
       : []),
-    { value: "password", label: "Sudo password" },
+    { value: "password", label: tr("Sudo password") },
   ];
 }
 
@@ -136,7 +137,7 @@ async function pickKeyFile(): Promise<string | null> {
     import("@tauri-apps/api/path"),
   ]);
   const picked = await open({
-    title: "Choose a private key",
+    title: tr("Choose a private key"),
     defaultPath: await join(await homeDir(), ".ssh"),
     multiple: false,
     directory: false,
@@ -189,7 +190,7 @@ function SecretInput({
       <button
         type="button"
         onClick={() => setShow((v) => !v)}
-        aria-label={show ? "Hide" : "Show"}
+        aria-label={show ? tr("Hide") : tr("Show")}
         className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
       >
         {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -333,10 +334,14 @@ function HostForm({ editing }: { editing: Host | null }) {
     setBusy(true);
     try {
       const host = await save(input);
-      toast.success(editing ? `Saved ${host.alias}` : `Added ${host.alias}`);
+      toast.success(
+        editing
+          ? tr("Saved {name}", { name: host.alias })
+          : tr("Added {name}", { name: host.alias }),
+      );
       closeEditor();
     } catch (e) {
-      toast.error("Could not save host", { description: String(e) });
+      toast.error(tr("Could not save host"), { description: trError(e) });
     } finally {
       setBusy(false);
     }
@@ -354,10 +359,14 @@ function HostForm({ editing }: { editing: Host | null }) {
         </span>
         <div>
           <DialogTitle>
-            {editing ? `Edit ${editing.alias}` : "New host"}
+            {editing
+              ? tr("Edit {name}", { name: editing.alias })
+              : tr("New host")}
           </DialogTitle>
           <DialogDescription>
-            Passwords and passphrases go to the OS keychain, never to agents.
+            {tr(
+              "Passwords and passphrases go to the OS keychain, never to agents.",
+            )}
           </DialogDescription>
         </div>
       </DialogHeader>
@@ -372,9 +381,11 @@ function HostForm({ editing }: { editing: Host | null }) {
       >
         <div className="grid grid-cols-6 gap-3">
           <Field
-            label="Alias"
+            label={tr("Alias")}
             className="col-span-6"
-            hint="The name agents use for this server. Letters, digits, - _ ."
+            hint={tr(
+              "The name agents use for this server. Letters, digits, - _ .",
+            )}
           >
             <Input
               value={form.alias}
@@ -383,15 +394,15 @@ function HostForm({ editing }: { editing: Host | null }) {
               autoFocus
             />
           </Field>
-          <Field label="Address" className="col-span-4">
+          <Field label={tr("Address")} className="col-span-4">
             <Input
               value={form.address}
               onChange={(e) => set("address", e.target.value)}
-              placeholder="203.0.113.10 or server.example.com"
+              placeholder={tr("203.0.113.10 or server.example.com")}
               className="font-mono"
             />
           </Field>
-          <Field label="Port" className="col-span-2">
+          <Field label={tr("Port")} className="col-span-2">
             <Input
               value={form.port}
               onChange={(e) => set("port", e.target.value)}
@@ -400,24 +411,24 @@ function HostForm({ editing }: { editing: Host | null }) {
               className="font-mono"
             />
           </Field>
-          <Field label="User" className="col-span-2">
+          <Field label={tr("User")} className="col-span-2">
             <Input
               value={form.user}
               onChange={(e) => set("user", e.target.value)}
               placeholder="root"
             />
           </Field>
-          <Field label="Authentication" className="col-span-4">
+          <Field label={tr("Authentication")} className="col-span-4">
             <Segmented
               value={form.authKind}
-              options={AUTH_OPTIONS}
+              options={AUTH_OPTIONS.map((o) => ({ ...o, label: tr(o.label) }))}
               onChange={(v) => set("authKind", v)}
             />
           </Field>
 
           {form.authKind === "private-key" && (
             <>
-              <Field label="Private key file" className="col-span-4">
+              <Field label={tr("Private key file")} className="col-span-4">
                 <div className="flex gap-1.5">
                   <Input
                     value={form.keyPath}
@@ -436,53 +447,60 @@ function HostForm({ editing }: { editing: Host | null }) {
                       )
                     }
                   >
-                    Browse…
+                    {tr("Browse…")}
                   </Button>
                 </div>
               </Field>
               <Field
-                label="Passphrase"
+                label={tr("Passphrase")}
                 className="col-span-2"
-                hint={editing?.hasPassphrase ? "Stored" : "Optional"}
+                hint={editing?.hasPassphrase ? tr("Stored") : tr("Optional")}
               >
                 <SecretInput
                   value={passphrase}
                   onChange={setPassphrase}
                   placeholder={
-                    editing?.hasPassphrase ? "•••••• (unchanged)" : ""
+                    editing?.hasPassphrase ? tr("•••••• (unchanged)") : ""
                   }
                 />
               </Field>
             </>
           )}
           {form.authKind === "password" && (
-            <Field label="Password" className="col-span-6">
+            <Field label={tr("Password")} className="col-span-6">
               <SecretInput
                 value={password}
                 onChange={setPassword}
-                placeholder={editing?.hasPassword ? "•••••• (unchanged)" : ""}
+                placeholder={
+                  editing?.hasPassword ? tr("•••••• (unchanged)") : ""
+                }
               />
             </Field>
           )}
           {form.authKind === "agent" && (
             <p className="col-span-6 text-[11px] text-muted-foreground">
-              Like the ssh command: keys in ssh-agent (or Pageant / OpenSSH
-              agent on Windows) first, then{" "}
-              <span className="font-mono">~/.ssh/id_ed25519</span>,{" "}
-              <span className="font-mono">id_ecdsa</span>,{" "}
-              <span className="font-mono">id_rsa</span>.
+              {trRich(
+                "Like the ssh command: keys in ssh-agent (or Pageant / OpenSSH agent on Windows) first, then {keys}.",
+                {
+                  keys: (
+                    <span className="font-mono">
+                      ~/.ssh/id_ed25519, id_ecdsa, id_rsa
+                    </span>
+                  ),
+                },
+              )}
             </p>
           )}
 
           <Field
-            label="Folder"
+            label={tr("Folder")}
             className="col-span-3"
-            hint="Groups hosts in the list"
+            hint={tr("Groups hosts in the list")}
           >
             <Input
               value={form.folder}
               onChange={(e) => set("folder", e.target.value)}
-              placeholder="none"
+              placeholder={tr("none")}
               maxLength={64}
               list="host-folders"
             />
@@ -493,9 +511,9 @@ function HostForm({ editing }: { editing: Host | null }) {
             </datalist>
           </Field>
           <Field
-            label="Tags"
+            label={tr("Tags")}
             className="col-span-3"
-            hint="Comma separated, e.g. prod, eu"
+            hint={tr("Comma separated, e.g. prod, eu")}
           >
             <Input
               value={form.tags}
@@ -504,16 +522,18 @@ function HostForm({ editing }: { editing: Host | null }) {
             />
           </Field>
           <Field
-            label="Jump host"
+            label={tr("Jump host")}
             className="col-span-6"
-            hint="Connect through another saved host first, like ssh -J (bastion)"
+            hint={tr(
+              "Connect through another saved host first, like ssh -J (bastion)",
+            )}
           >
             <Select value={form.jump} onValueChange={(v) => set("jump", v)}>
-              <SelectTrigger aria-label="Jump host">
+              <SelectTrigger aria-label={tr("Jump host")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Direct connection</SelectItem>
+                <SelectItem value="none">{tr("Direct connection")}</SelectItem>
                 {jumpCandidates.length > 0 && <SelectSeparator />}
                 {jumpCandidates.map((h) => (
                   <SelectItem key={h.id} value={h.id}>
@@ -529,23 +549,29 @@ function HostForm({ editing }: { editing: Host | null }) {
         </div>
 
         <div className="rounded-lg border bg-muted/30 p-3">
-          <Field label="AI agent access" hint={permissionHint}>
+          <Field
+            label={tr("AI agent access")}
+            hint={permissionHint && tr(permissionHint)}
+          >
             <Segmented
               value={form.permission}
-              options={PERMISSION_OPTIONS}
+              options={PERMISSION_OPTIONS.map((o) => ({
+                value: o.value,
+                label: tr(o.label),
+              }))}
               onChange={(v) => set("permission", v)}
             />
           </Field>
           {isRoot ? (
             <p className="mt-3 text-[11px] text-muted-foreground">
-              Logs in as root, so agents need no sudo here.
+              {tr("Logs in as root, so agents need no sudo here.")}
             </p>
           ) : (
             <div className="mt-3 grid grid-cols-6 gap-3">
               <Field
-                label="Root commands (sudo)"
+                label={tr("Root commands (sudo)")}
                 className="col-span-6"
-                hint={`${SUDO_HINT[sudo]} Changes an agent asks to make as root always wait for your approval.`}
+                hint={`${tr(SUDO_HINT[sudo])} ${tr("Changes an agent asks to make as root always wait for your approval.")}`}
               >
                 <Segmented
                   value={sudo}
@@ -555,12 +581,12 @@ function HostForm({ editing }: { editing: Host | null }) {
               </Field>
               {sudo === "password" && (
                 <Field
-                  label="Sudo password"
+                  label={tr("Sudo password")}
                   className="col-span-6"
                   hint={
                     sudoPasswordInvalid
-                      ? "A password cannot contain a line break"
-                      : "Kept in the OS keychain"
+                      ? tr("A password cannot contain a line break")
+                      : tr("Kept in the OS keychain")
                   }
                 >
                   <SecretInput
@@ -568,7 +594,7 @@ function HostForm({ editing }: { editing: Host | null }) {
                     onChange={setSudoPassword}
                     placeholder={
                       editing?.hasSudoPassword && editing.sudo === "password"
-                        ? "•••••• (unchanged)"
+                        ? tr("•••••• (unchanged)")
                         : ""
                     }
                   />
@@ -595,11 +621,11 @@ function HostForm({ editing }: { editing: Host | null }) {
           ) : (
             <Plug />
           )}
-          Test connection
+          {tr("Test connection")}
         </Button>
         <span className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={closeEditor}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button
             size="sm"
@@ -608,7 +634,7 @@ function HostForm({ editing }: { editing: Host | null }) {
             disabled={!canSave || busy}
           >
             {busy && <Loader2 className="animate-spin" />}
-            {editing ? "Save" : "Add host"}
+            {editing ? tr("Save") : tr("Add host")}
           </Button>
         </span>
       </DialogFooter>

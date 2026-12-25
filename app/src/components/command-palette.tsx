@@ -6,6 +6,7 @@ import {
   Columns2,
   FileDown,
   FolderTree,
+  Heart,
   Moon,
   Plus,
   Radio,
@@ -19,6 +20,7 @@ import {
   TextCursorInput,
 } from "lucide-react";
 import { create } from "zustand";
+import { openSupport } from "@/components/support-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { NO_AUTOCORRECT } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/misc";
@@ -29,6 +31,7 @@ import { runSnippet, useSnippets } from "@/lib/snippets";
 import { activeTerminal, useTabs } from "@/lib/tabs";
 import { checkForUpdates } from "@/lib/updater";
 import { cn } from "@/lib/utils";
+import { fold, tr } from "@/lib/i18n";
 
 type Mode = "all" | "hosts" | "files" | "snippets";
 
@@ -68,7 +71,7 @@ export function CommandPalette({
           className="fixed top-[14vh] left-1/2 z-50 w-full max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border bg-popover shadow-2xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <DialogPrimitive.Title className="sr-only">
-            Command palette
+            {tr("Command palette")}
           </DialogPrimitive.Title>
           {open && (
             <Palette
@@ -128,7 +131,7 @@ function Palette({
         id: "split-right",
         group: "Actions",
         icon: <Columns2 />,
-        label: "Split right",
+        label: tr("Split right"),
         keys: "Ctrl Shift D",
         run: () => useTabs.getState().split("row"),
       },
@@ -136,7 +139,7 @@ function Palette({
         id: "split-down",
         group: "Actions",
         icon: <Rows2 />,
-        label: "Split down",
+        label: tr("Split down"),
         keys: "Ctrl Shift E",
         run: () => useTabs.getState().split("column"),
       },
@@ -144,8 +147,8 @@ function Palette({
         id: "files",
         group: "Actions",
         icon: <FolderTree />,
-        label: "Browse files on this host",
-        hint: "sftp upload download",
+        label: tr("Browse files on this host"),
+        hint: tr("sftp upload download"),
         run: () => {
           const tab = activeTerminal();
           const pane = tab?.panes.find((p) => p.id === tab.focused);
@@ -160,7 +163,7 @@ function Palette({
         id: "broadcast",
         group: "Actions",
         icon: <Radio />,
-        label: "Toggle broadcast to all panes",
+        label: tr("Toggle broadcast to all panes"),
         keys: "Ctrl Shift B",
         run: () => useTabs.getState().toggleBroadcast(),
       },
@@ -168,14 +171,14 @@ function Palette({
         id: "snippets",
         group: "Actions",
         icon: <TextCursorInput />,
-        label: "Manage snippets",
+        label: tr("Manage snippets"),
         run: () => useSnippets.getState().openDialog(true),
       },
       {
         id: "new-host",
         group: "Actions",
         icon: <Plus />,
-        label: "New host",
+        label: tr("New host"),
         keys: "Ctrl Shift N",
         run: () => useHosts.getState().openEditor(null),
       },
@@ -183,21 +186,21 @@ function Palette({
         id: "import",
         group: "Actions",
         icon: <FileDown />,
-        label: "Import SSH config",
+        label: tr("Import SSH config"),
         run: () => void importSshConfig(),
       },
       {
         id: "connect",
         group: "Actions",
         icon: <Bot />,
-        label: "Connect an AI agent",
+        label: tr("Connect an AI agent"),
         run: () => useMcp.getState().openConnect(true),
       },
       {
         id: "activity",
         group: "Actions",
         icon: <Activity />,
-        label: "Show AI activity",
+        label: tr("Show AI activity"),
         keys: "Ctrl Shift A",
         run: () => useMcp.getState().togglePanel(true),
       },
@@ -205,7 +208,7 @@ function Palette({
         id: "settings",
         group: "Actions",
         icon: <Settings />,
-        label: "Settings",
+        label: tr("Settings"),
         keys: "Ctrl ,",
         run: openSettings,
       },
@@ -213,34 +216,40 @@ function Palette({
         id: "theme",
         group: "Actions",
         icon: <Moon />,
-        label: "Toggle light / dark theme",
+        label: tr("Toggle light / dark theme"),
         run: onToggleTheme,
       },
       {
         id: "whats-new",
         group: "Actions",
         icon: <Sparkles />,
-        label: "What's new",
-        hint: "changelog release notes",
+        label: tr("What's new"),
+        hint: tr("changelog release notes"),
         run: () => useTabs.getState().openWhatsNew(),
       },
       {
         id: "update",
         group: "Actions",
         icon: <RefreshCw />,
-        label: "Check for updates",
+        label: tr("Check for updates"),
         run: () => void checkForUpdates(true),
+      },
+      {
+        id: "support",
+        group: "Actions",
+        icon: <Heart />,
+        label: tr("Support Termly"),
+        hint: tr("github star author"),
+        run: openSupport,
       },
     ];
     return [...hostItems, ...snippetItems, ...actions];
   }, [hosts, snippets, mode, onToggleTheme]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = fold(query.trim());
     if (!q) return items;
-    return items.filter((i) =>
-      `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(q),
-    );
+    return items.filter((i) => fold(`${i.label} ${i.hint ?? ""}`).includes(q));
   }, [items, query]);
 
   const active = Math.min(index, Math.max(0, visible.length - 1));
@@ -277,12 +286,12 @@ function Palette({
           }}
           placeholder={
             mode === "hosts"
-              ? "Open a terminal on…"
+              ? tr("Open a terminal on…")
               : mode === "files"
-                ? "Browse files on…"
+                ? tr("Browse files on…")
                 : mode === "snippets"
-                  ? "Run a snippet in the focused terminal…"
-                  : "Search hosts, snippets and actions…"
+                  ? tr("Run a snippet in the focused terminal…")
+                  : tr("Search hosts, snippets and actions…")
           }
           className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
@@ -292,15 +301,15 @@ function Palette({
         {visible.length === 0 && (
           <li className="px-3 py-6 text-center text-sm text-muted-foreground">
             {hosts.length === 0 && (mode === "hosts" || mode === "files")
-              ? "No hosts yet."
-              : "No matches."}
+              ? tr("No hosts yet.")
+              : tr("No matches.")}
           </li>
         )}
         {visible.map((item, i) => (
           <li key={item.id}>
             {(i === 0 || visible[i - 1].group !== item.group) && (
               <p className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                {item.group}
+                {tr(item.group)}
               </p>
             )}
             <button

@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import type { OpenFailure } from "@/lib/sessions";
+import { dateLocale, tr } from "@/lib/i18n";
 
 export interface Entry {
   name: string;
@@ -198,7 +199,7 @@ export async function startTransfer(opts: {
         label:
           opts.names.length === 1
             ? opts.names[0]
-            : `${opts.names.length} items`,
+            : tr("{n} items", { n: opts.names.length }),
         to: opts.direction === "upload" ? opts.remoteDir : opts.localDir,
         state: "running",
         done: 0,
@@ -232,7 +233,7 @@ export function formatDate(secs: number | null): string {
   if (secs === null) return "";
   const d = new Date(secs * 1000);
   const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString(dateLocale(), {
     month: "short",
     day: "numeric",
     ...(sameYear

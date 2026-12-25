@@ -23,6 +23,7 @@ import { Badge, Kbd } from "@/components/ui/misc";
 import { Textarea } from "@/components/ui/input";
 import { toolLabel, useMcp, type ApprovalRequest } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
+import { tr, trError, trRich } from "@/lib/i18n";
 
 export function ApprovalDialog() {
   const approvals = useMcp((s) => s.approvals);
@@ -54,7 +55,7 @@ async function answer(id: string, approved: boolean, command?: string) {
   try {
     await useMcp.getState().respond(id, approved, command);
   } catch (e) {
-    toast.error(String(e));
+    toast.error(trError(e));
   }
 }
 
@@ -82,24 +83,28 @@ function ApprovalBody({
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <ShieldAlert className="size-4.5 text-warning" />
-          {r.agent} wants to {toolLabel(r.tool).toLowerCase()}
+          {tr("{agent} wants to {tool}", {
+            agent: r.agent,
+            tool: toolLabel(r.tool).toLowerCase(),
+          })}
           <Badge variant="outline" className="ml-1 font-mono">
             {r.hostAlias}
           </Badge>
           {r.asRoot && (
-            <Badge variant="warning" title="Runs through sudo">
-              as root
+            <Badge variant="warning" title={tr("Runs through sudo")}>
+              {tr("as root")}
             </Badge>
           )}
           {queued > 0 && (
             <span className="ml-auto text-xs font-normal text-muted-foreground">
-              +{queued} waiting
+              {tr("+{n} waiting", { n: queued })}
             </span>
           )}
         </DialogTitle>
         <DialogDescription>
-          Nothing runs until you approve. You can deny and tell the agent what
-          to do instead.
+          {tr(
+            "Nothing runs until you approve. You can deny and tell the agent what to do instead.",
+          )}
         </DialogDescription>
       </DialogHeader>
 
@@ -107,16 +112,16 @@ function ApprovalBody({
         {r.risk && (
           <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
             <TriangleAlert className="size-4 shrink-0" />
-            Flagged as risky: {r.risk}
+            {tr("Flagged as risky: {risk}", { risk: trError(r.risk) })}
           </div>
         )}
 
         <div>
           <p className="mb-1 text-xs font-medium text-muted-foreground">
-            Agent's reason
+            {tr("Agent's reason")}
           </p>
           <p className="rounded-lg border bg-muted/40 px-3 py-2 text-[13px]">
-            {r.reason ?? "No reason given."}
+            {r.reason ?? tr("No reason given.")}
           </p>
         </div>
 
@@ -125,23 +130,33 @@ function ApprovalBody({
         ) : r.readPath ? (
           <div>
             <p className="mb-1 text-xs font-medium text-muted-foreground">
-              File to read
+              {tr("File to read")}
             </p>
             <p className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 font-mono text-[12.5px] break-all">
               <FileText className="size-4 shrink-0 text-muted-foreground" />
               {r.readPath}
             </p>
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
-              Its content goes to the agent and the AI provider behind it.
+              {tr(
+                "Its content goes to the agent and the AI provider behind it.",
+              )}
             </p>
           </div>
         ) : r.write ? (
           <div>
             <p className="mb-1 text-xs font-medium text-muted-foreground">
-              {r.write.old === null && !r.write.oldTruncated
-                ? "New file"
-                : "Changes to"}{" "}
-              <span className="font-mono text-foreground">{r.write.path}</span>
+              {trRich(
+                r.write.old === null && !r.write.oldTruncated
+                  ? "New file {path}"
+                  : "Changes to {path}",
+                {
+                  path: (
+                    <span className="font-mono text-foreground">
+                      {r.write.path}
+                    </span>
+                  ),
+                },
+              )}
             </p>
             <DiffView
               before={r.write.old ?? ""}
@@ -149,16 +164,18 @@ function ApprovalBody({
               partial={r.write.oldTruncated}
             />
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
-              The current file is kept as a .termly-bak copy next to it.
+              {tr("The current file is kept as a .termly-bak copy next to it.")}
             </p>
           </div>
         ) : (
           <div>
             <p className="mb-1 flex items-center text-xs font-medium text-muted-foreground">
-              Command
+              {tr("Command")}
               {r.editable && (
                 <span className="ml-auto font-normal">
-                  {edited ? "Edited — your version will run" : "Editable"}
+                  {edited
+                    ? tr("Edited — your version will run")
+                    : tr("Editable")}
                 </span>
               )}
             </p>
@@ -184,14 +201,17 @@ function ApprovalBody({
 
       <DialogFooter>
         <span className="mr-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
-          <Kbd>Esc</Kbd> deny · <Kbd>Ctrl Enter</Kbd> approve
+          {trRich("{esc} deny · {enter} approve", {
+            esc: <Kbd>Esc</Kbd>,
+            enter: <Kbd>Ctrl Enter</Kbd>,
+          })}
         </span>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => void answer(r.id, false)}
         >
-          <X /> Deny
+          <X /> {tr("Deny")}
         </Button>
         <Button
           size="sm"
@@ -199,7 +219,7 @@ function ApprovalBody({
           onClick={approve}
           autoFocus={!r.editable}
         >
-          <Check /> {edited ? "Run my version" : "Approve"}
+          <Check /> {edited ? tr("Run my version") : tr("Approve")}
         </Button>
       </DialogFooter>
     </div>
@@ -226,18 +246,20 @@ function UploadView({
           ) : (
             <Upload className="size-3.5" />
           )}
-          From
+          {tr("From")}
         </span>
         <span className="font-mono break-all">
-          {u.source ?? "Content sent by the agent"}
+          {u.source ?? tr("Content sent by the agent")}
         </span>
-        <span className="text-muted-foreground">To</span>
+        <span className="text-muted-foreground">{tr("To")}</span>
         <span className="font-mono break-all">{u.path}</span>
-        <span className="text-muted-foreground">Size</span>
+        <span className="text-muted-foreground">{tr("Size")}</span>
         <span>
           {formatBytes(u.bytes)}
           {u.mode && (
-            <span className="ml-2 text-muted-foreground">mode {u.mode}</span>
+            <span className="ml-2 text-muted-foreground">
+              {tr("mode {mode}", { mode: u.mode })}
+            </span>
           )}
         </span>
         <span className="text-muted-foreground">SHA-256</span>
@@ -247,9 +269,9 @@ function UploadView({
       </div>
       <p className="text-[11.5px] text-muted-foreground">
         {u.source
-          ? "This copies a file from your computer to the server. Check that it holds nothing you want to keep private. "
+          ? `${tr("This copies a file from your computer to the server. Check that it holds nothing you want to keep private.")} `
           : ""}
-        An existing file is kept as a .termly-bak copy next to it.
+        {tr("An existing file is kept as a .termly-bak copy next to it.")}
       </p>
     </div>
   );
@@ -281,7 +303,10 @@ export function DiffView({
           : "same";
       if (kind === "same" && lines.length > 8) {
         out.push(...lines.slice(0, 3).map((text) => ({ kind, text })));
-        out.push({ kind: "fold", text: `${lines.length - 6} unchanged lines` });
+        out.push({
+          kind: "fold",
+          text: tr("{n} unchanged lines", { n: lines.length - 6 }),
+        });
         out.push(...lines.slice(-3).map((text) => ({ kind, text })));
       } else {
         out.push(...lines.map((text) => ({ kind, text })));
@@ -294,8 +319,9 @@ export function DiffView({
     <div className="max-h-72 overflow-auto rounded-lg border bg-muted/30 py-1 font-mono text-[12px] leading-[1.45]">
       {partial && (
         <p className="px-3 py-1 text-warning">
-          The current file could not be read in full; the diff may be
-          incomplete.
+          {tr(
+            "The current file could not be read in full; the diff may be incomplete.",
+          )}
         </p>
       )}
       {rows.map((row, i) =>

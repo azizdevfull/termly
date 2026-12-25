@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { tr } from "@/lib/i18n";
 
 interface Ask {
   title: string;
@@ -42,7 +43,7 @@ export function ConfirmDialog() {
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={() => finish(false)}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button variant="destructive" size="sm" onClick={() => finish(true)}>
             {ask?.confirm}

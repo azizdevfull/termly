@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import { tr } from "@/lib/i18n";
 
 export type PermissionLevel = "read-only" | "ask" | "auto";
 
@@ -171,10 +172,10 @@ export const useHosts = create<HostsState>((set, get) => ({
 export function authLabel(auth: AuthMethod): string {
   switch (auth.kind) {
     case "password":
-      return "password";
+      return tr("password");
     case "private-key":
-      return "key";
+      return tr("key");
     case "agent":
-      return "agent";
+      return tr("agent");
   }
 }

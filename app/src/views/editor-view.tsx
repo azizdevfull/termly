@@ -58,6 +58,7 @@ import { languageOf } from "@/lib/editor-languages";
 import { closeSftp, holdSftp } from "@/lib/files";
 import type { EditorTab } from "@/lib/tabs";
 import { useTerminalSettings } from "@/lib/terminal-settings";
+import { tr, trError } from "@/lib/i18n";
 
 /** Comparing larger texts line by line could freeze the window. */
 const MAX_DIFF = 300_000;
@@ -170,12 +171,13 @@ export function EditorView({
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [wrap, setWrap] = useState(false);
-  const [languageName, setLanguageName] = useState("Plain text");
+  const [languageName, setLanguageName] = useState<string | null>(null);
   const [position, setPosition] = useState("1:1");
   const [crlf, setCrlf] = useState(false);
   const dirty = useDirty((s) => s.ids.has(tab.id));
   const fontSize = useTerminalSettings((s) => s.fontSize);
-  const where = tab.side === "local" ? "this computer" : tab.title;
+  const local = tab.side === "local";
+  const names = { name: tab.name, where: tab.title };
 
   useEffect(() => {
     if (!parent.current) return;
@@ -291,7 +293,7 @@ export function EditorView({
       await fn();
     } catch (e) {
       toast.error(what, {
-        description: e instanceof Error ? e.message : String(e),
+        description: trError(e),
       });
     } finally {
       running.current = false;
@@ -301,7 +303,7 @@ export function EditorView({
 
   /** Saves over version `base`; by default the one this tab opened or saved. */
   const save = (base: string | null = disk.current.version) =>
-    exclusive(`Could not save ${tab.name}`, async () => {
+    exclusive(tr("Could not save {name}", { name: tab.name }), async () => {
       const view = cm.current;
       if (!view) return;
       const doc = view.state.doc;
@@ -340,14 +342,17 @@ export function EditorView({
     if (
       dirty &&
       !(await confirmDestructive({
-        title: `Reload ${tab.name}?`,
-        description: "Your unsaved changes are replaced by the file on disk.",
-        confirm: "Reload",
+        title: tr("Reload {name}?", { name: tab.name }),
+        description: tr(
+          "Your unsaved changes are replaced by the file on disk.",
+        ),
+        confirm: tr("Reload"),
       }))
     )
       return;
-    await exclusive(`Could not reload ${tab.name}`, async () =>
-      show(await run((id) => readText(tab.side, id, tab.path))),
+    await exclusive(
+      tr("Could not reload {name}", { name: tab.name }),
+      async () => show(await run((id) => readText(tab.side, id, tab.path))),
     );
   };
 
@@ -379,7 +384,7 @@ export function EditorView({
       <div className="flex h-9 shrink-0 items-center gap-2 border-b bg-sidebar px-2.5">
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-[12px] font-semibold">
-          {tab.side === "local" ? "This computer" : tab.title}
+          {tab.side === "local" ? tr("This computer") : tab.title}
         </span>
         <span
           className="truncate font-mono text-[12px] text-muted-foreground"
@@ -390,42 +395,45 @@ export function EditorView({
         {!tab.file.writable && (
           <span
             className="flex shrink-0 items-center gap-1 text-[11.5px] text-warning"
-            title="From its owner and permissions, your login probably cannot save this file"
+            title={tr(
+              "From its owner and permissions, your login probably cannot save this file",
+            )}
           >
-            <Lock className="size-3" /> Probably read-only
+            <Lock className="size-3" /> {tr("Probably read-only")}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1">
-          <Tooltip content="Wrap long lines">
+          <Tooltip content={tr("Wrap long lines")}>
             <Button
               size="icon-xs"
               variant={wrap ? "secondary" : "ghost"}
               onClick={toggleWrap}
-              aria-label="Wrap long lines"
+              aria-label={tr("Wrap long lines")}
               aria-pressed={wrap}
             >
               <WrapText />
             </Button>
           </Tooltip>
-          <Tooltip content="Reload from disk">
+          <Tooltip content={tr("Reload from disk")}>
             <Button
               size="icon-xs"
               variant="ghost"
               disabled={busy}
               onClick={() => void reload()}
-              aria-label="Reload from disk"
+              aria-label={tr("Reload from disk")}
             >
               <RefreshCw />
             </Button>
           </Tooltip>
-          <Tooltip content="Save" shortcut="Ctrl S">
+          <Tooltip content={tr("Save")} shortcut="Ctrl S">
             <Button
               size="sm"
               className="h-6 px-2 text-xs"
               disabled={busy || !dirty}
               onClick={() => void save()}
             >
-              {busy ? <Loader2 className="animate-spin" /> : <Save />} Save
+              {busy ? <Loader2 className="animate-spin" /> : <Save />}{" "}
+              {tr("Save")}
             </Button>
           </Tooltip>
         </span>
@@ -438,10 +446,10 @@ export function EditorView({
       />
 
       <div className="flex h-6 shrink-0 items-center gap-4 border-t px-3 text-[11px] text-muted-foreground tabular-nums">
-        <span>{dirty ? "Not saved" : "Saved"}</span>
+        <span>{dirty ? tr("Not saved") : tr("Saved")}</span>
         <span className="ml-auto">{position}</span>
         <span>{crlf ? "CRLF" : "LF"}</span>
-        <span>{languageName}</span>
+        <span>{languageName ?? tr("Plain text")}</span>
       </div>
 
       <Dialog open={!!conflict} onOpenChange={(o) => !o && setConflict(null)}>
@@ -449,23 +457,37 @@ export function EditorView({
           <DialogHeader>
             <DialogTitle>
               {theirs
-                ? `${tab.name} changed on ${where}`
-                : `${tab.name} was deleted on ${where}`}
+                ? tr(
+                    local
+                      ? "{name} changed on this computer"
+                      : "{name} changed on {where}",
+                    names,
+                  )
+                : tr(
+                    local
+                      ? "{name} was deleted on this computer"
+                      : "{name} was deleted on {where}",
+                    names,
+                  )}
             </DialogTitle>
             <DialogDescription>
               {theirs
-                ? "Someone or something else changed this file after you opened it. Nothing has been written yet."
-                : "It is gone since you opened it. Saving creates it again."}
+                ? tr(
+                    "Someone or something else changed this file after you opened it. Nothing has been written yet.",
+                  )
+                : tr(
+                    "It is gone since you opened it. Saving creates it again.",
+                  )}
             </DialogDescription>
           </DialogHeader>
           {conflict && theirs && (
             <div className="min-h-0 px-5">
               <p className="mb-1 text-xs font-medium text-muted-foreground">
-                What overwriting would change
+                {tr("What overwriting would change")}
               </p>
               {theirs.text.length + conflict.mine.length > MAX_DIFF ? (
                 <p className="text-[13px]">
-                  The file is too large to compare here.
+                  {tr("The file is too large to compare here.")}
                 </p>
               ) : (
                 <DiffView before={theirs.text} after={conflict.mine} />
@@ -474,7 +496,7 @@ export function EditorView({
           )}
           <DialogFooter>
             <Button variant="ghost" size="sm" onClick={() => setConflict(null)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             {theirs && (
               <Button
@@ -485,7 +507,7 @@ export function EditorView({
                   setConflict(null);
                 }}
               >
-                Discard mine, load theirs
+                {tr("Discard mine, load theirs")}
               </Button>
             )}
             <Button
@@ -494,7 +516,7 @@ export function EditorView({
               disabled={busy}
               onClick={() => void save(theirs?.version ?? null)}
             >
-              {theirs ? "Overwrite" : "Create again"}
+              {theirs ? tr("Overwrite") : tr("Create again")}
             </Button>
           </DialogFooter>
         </DialogContent>

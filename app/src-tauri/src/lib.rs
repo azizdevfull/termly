@@ -1,6 +1,7 @@
 mod background;
 mod files;
 mod hosts;
+mod i18n;
 mod mcp;
 mod secrets;
 mod sessions;
@@ -35,6 +36,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .on_window_event(background::on_window_event)
         .setup(|app| {
@@ -46,6 +48,7 @@ pub fn run() {
             });
             let app_settings = settings::Settings::load(data.join("settings.json"));
             let require_unlock = app_settings.get().require_unlock;
+            i18n::set(app_settings.get().language);
             app.manage(app_settings);
             app.manage(sessions::Sessions::default());
             app.manage(files::Files::default());
@@ -106,6 +109,7 @@ pub fn run() {
             background::quit_app,
             settings::app_settings_get,
             settings::app_settings_set,
+            settings::app_set_language,
             telegram::telegram_status,
             telegram::telegram_connect,
             telegram::telegram_disconnect,

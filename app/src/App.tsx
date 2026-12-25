@@ -11,6 +11,7 @@ import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { SnippetsDialog } from "@/components/snippets-dialog";
+import { SupportDialog } from "@/components/support-dialog";
 import { StatusBar } from "@/components/status-bar";
 import { TabBar } from "@/components/tab-bar";
 import { TitleBar } from "@/components/title-bar";
@@ -28,8 +29,11 @@ import { FilesView } from "@/views/files-view";
 import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 import { WhatsNew } from "@/views/whats-new";
+import { syncLang, tr, trError, useLang } from "@/lib/i18n";
 
 export function App() {
+  // Re-renders everything when the language changes.
+  useLang();
   const { theme, toggle } = useTheme();
   const version = useAppVersion();
   const tabs = useTabs((s) => s.tabs);
@@ -56,8 +60,14 @@ export function App() {
       .getState()
       .load()
       .catch((e: unknown) =>
-        toast.error("Could not load hosts", { description: String(e) }),
+        toast.error(tr("Could not load hosts"), { description: trError(e) }),
       );
+  }, []);
+
+  useEffect(() => {
+    void syncLang().catch((e: unknown) =>
+      console.warn("language not applied", e),
+    );
   }, []);
 
   useEffect(() => watchQuit(), []);
@@ -142,6 +152,7 @@ export function App() {
       <AskDialog />
       <SettingsDialog theme={theme} />
       <SnippetsDialog />
+      <SupportDialog />
       <Toaster
         theme={theme}
         position="bottom-right"

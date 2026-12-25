@@ -1,0 +1,627 @@
+/**
+ * Uzbek texts by their English original. A key missing here is a type error
+ * where it is used. `{name}` placeholders must appear in both.
+ */
+export const uz = {
+  // Common
+  Cancel: "Bekor qilish",
+  Close: "Yopish",
+  Copy: "Nusxalash",
+  "Could not copy": "Nusxalab boʻlmadi",
+  Delete: "Oʻchirish",
+  "Delete…": "Oʻchirish…",
+  "Delete {name}?": "{name} oʻchirilsinmi?",
+  "Delete {name}": "{name}: oʻchirish",
+  Edit: "Tahrirlash",
+  "Edit…": "Tahrirlash…",
+  "Edit {name}": "{name}: tahrirlash",
+  Open: "Ochish",
+  Refresh: "Yangilash",
+  Remove: "Olib tashlash",
+  "Remove {name}?": "{name} olib tashlansinmi?",
+  Rename: "Nomini oʻzgartirish",
+  "Rename…": "Nomini oʻzgartirish…",
+  "Rename {name}": "{name}: nomini oʻzgartirish",
+  Create: "Yaratish",
+  Save: "Saqlash",
+  Settings: "Sozlamalar",
+  "{n} items": "{n} ta element",
+  "{n} item": "{n} ta element",
+  "This computer": "Shu kompyuter",
+  "this computer": "shu kompyuter",
+  Language: "Til",
+
+  // App, version, updates
+  "Could not load hosts": "Hostlarni yuklab boʻlmadi",
+  "Termly updated to {version}": "Termly {version} versiyasiga yangilandi",
+  "What's new": "Yangiliklar",
+  "What's new in {version}": "{version} yangiliklari",
+  "Updates are available in the desktop app.":
+    "Yangilanishlar desktop ilovada ishlaydi.",
+  "Could not check for updates": "Yangilanishni tekshirib boʻlmadi",
+  "Termly {version} is the latest version":
+    "Termly {version} — eng soʻnggi versiya",
+  "Termly {version} is available": "Termly {version} chiqdi",
+  "You have {version}.": "Sizda {version}.",
+  "Update now": "Hozir yangilash",
+  Later: "Keyinroq",
+  "Discard and update": "Saqlamasdan yangilash",
+  "Downloading Termly {version}…": "Termly {version} yuklanmoqda…",
+  "Installing… Termly will restart":
+    "Oʻrnatilmoqda… Termly qayta ishga tushadi",
+  "Update failed": "Yangilab boʻlmadi",
+  "Check for updates": "Yangilanishni tekshirish",
+
+  // Shortcuts
+  "Double-click": "Ikki marta bosish",
+  "Open a terminal on a host": "Hostda terminal ochish",
+  "Search hosts and actions": "Host va amallarni qidirish",
+  "Quick-open a terminal": "Terminalni tez ochish",
+  "Close pane or tab": "Panel yoki tabni yopish",
+  "Split right / down": "Oʻngga / pastga boʻlish",
+  "Move between panes": "Panellar orasida yurish",
+  "Broadcast to all panes": "Barcha panellarga birdan yozish",
+  "Run a snippet": "Snippet ishga tushirish",
+  "Save the open file": "Ochiq faylni saqlash",
+  "Next tab (Shift: previous)": "Keyingi tab (Shift: oldingi)",
+  "Go to tab": "Tabga oʻtish",
+  "New host": "Yangi host",
+  "AI activity panel": "AI faolligi paneli",
+  "Terminal font size (Ctrl 0 resets)":
+    "Terminal shrifti oʻlchami (Ctrl 0 tiklaydi)",
+  "Copy / paste in terminal": "Terminalda nusxalash / qoʻyish",
+
+  // Title bar, status bar, tabs
+  "Search hosts and actions…": "Host va amallarni qidirish…",
+  "Light theme": "Yorugʻ mavzu",
+  "Dark theme": "Qorongʻi mavzu",
+  "No hosts": "Host yoʻq",
+  "{n} host(s)": "{n} ta host",
+  "AI activity (Ctrl Shift A)": "AI faolligi (Ctrl Shift A)",
+  "{n} active": "{n} ta faol",
+  Activity: "Faollik",
+  "Agents connect to {url}": "Agentlar shu yerga ulanadi: {url}",
+  "Connect an AI agent": "AI agentni ulash",
+  "MCP on": "MCP yoqiq",
+  "MCP off": "MCP oʻchiq",
+  "Not saved": "Saqlanmagan",
+  "Broadcast on": "Birdan yozish yoqiq",
+  "Close {name}": "{name}: yopish",
+  Welcome: "Boshlash",
+  "{name} · Files": "{name} · Fayllar",
+
+  // Import
+  "{n} already in the list": "{n} tasi roʻyxatda bor",
+  "{n} could not be read": "{n} tasini oʻqib boʻlmadi",
+  "Imported {n} host(s)": "{n} ta host import qilindi",
+  "No new hosts in {path}": "Yangi host yoʻq: {path}",
+  "Import failed": "Import qilib boʻlmadi",
+
+  // Snippets
+  "No connected terminal to send it to": "Yuborish uchun ulangan terminal yoʻq",
+  "Open a terminal first.": "Avval terminal oching.",
+  'Sent "{name}" to {n} terminals': "“{name}” {n} ta terminalga yuborildi",
+  Snippets: "Snippetlar",
+  "Commands you run often. Send one to the focused terminal with {keys}, or to every pane or every open terminal at once.":
+    "Koʻp ishlatadigan buyruqlaringiz. {keys} bilan faol terminalga yoki birdaniga barcha panel yoki ochiq terminallarga yuboring.",
+  "(no Enter)": "(Enterʼsiz)",
+  "Run in the focused terminal": "Faol terminalda ishga tushirish",
+  Run: "Ishga tushirish",
+  "Run in every pane of this tab": "Shu tabning barcha panellarida",
+  "Run {name} in every pane": "{name}: barcha panellarda ishga tushirish",
+  "Run in every open terminal": "Barcha ochiq terminallarda",
+  "Run {name} in every open terminal":
+    "{name}: barcha ochiq terminallarda ishga tushirish",
+  "No snippets yet. Add one below, e.g. {example}.":
+    "Hali snippet yoʻq. Quyida qoʻshing, masalan {example}.",
+  "Edit snippet": "Snippetni tahrirlash",
+  "New snippet": "Yangi snippet",
+  "Name, e.g. Tail nginx errors": "Nomi, masalan Nginx xatolari",
+  "Press Enter after typing it": "Yozgandan keyin Enter bosilsin",
+  "Add snippet": "Snippet qoʻshish",
+
+  // Folders
+  "Could not move the host": "Hostni koʻchirib boʻlmadi",
+  "Folder name": "Papka nomi",
+  "New folder": "Yangi papka",
+  "New folder…": "Yangi papka…",
+  'Rename folder "{name}"': "“{name}” papkasi nomini oʻzgartirish",
+  'Remove folder "{name}"?': "“{name}” papkasi olib tashlansinmi?",
+  "Its {n} host(s) move to the top level. Nothing is deleted.":
+    "Undagi {n} ta host yuqori darajaga koʻchadi. Hech narsa oʻchmaydi.",
+  "Remove folder": "Papkani olib tashlash",
+
+  // Unsaved changes
+  "Discard unsaved changes?": "Saqlanmagan oʻzgarishlardan voz kechilsinmi?",
+  "Not saved yet: {names}.": "Hali saqlanmagan: {names}.",
+  "Close {name} without saving?": "{name} saqlanmasdan yopilsinmi?",
+  "Your changes to this file will be lost.":
+    "Bu fayldagi oʻzgarishlaringiz yoʻqoladi.",
+  "Discard changes": "Oʻzgarishlardan voz kechish",
+  "Discard and quit": "Saqlamasdan chiqish",
+
+  // Agent tools
+  "System overview": "Tizim umumiy holati",
+  "Disk usage": "Disk bandligi",
+  Processes: "Jarayonlar",
+  "Service status": "Xizmat holati",
+  "Read logs": "Loglarni oʻqish",
+  Network: "Tarmoq",
+  "HTTP check": "HTTP tekshiruv",
+  "Docker containers": "Docker konteynerlar",
+  "Docker logs": "Docker loglari",
+  "Read file": "Faylni oʻqish",
+  "Run command": "Buyruq ishga tushirish",
+  "Write file": "Faylga yozish",
+  "Upload file": "Fayl yuklash",
+  "Restart service": "Xizmatni qayta ishga tushirish",
+  "Restart container": "Konteynerni qayta ishga tushirish",
+
+  // Settings
+  "Terminal appearance and app behaviour. Changes apply right away.":
+    "Terminal koʻrinishi va ilova ishlashi. Oʻzgarishlar darhol kuchga kiradi.",
+  "Color scheme": "Ranglar sxemasi",
+  "Match app": "Ilovaga mos",
+  "Font size": "Shrift oʻlchami",
+  Smaller: "Kichikroq",
+  Larger: "Kattaroq",
+  Cursor: "Kursor",
+  Bar: "Chiziq",
+  Block: "Blok",
+  Underline: "Tagchiziq",
+  "Reconnect automatically": "Avtomatik qayta ulanish",
+  "When a connection drops, try again with growing pauses until it is back.":
+    "Ulanish uzilsa, tiklanguncha tobora uzayadigan tanaffuslar bilan qayta urinadi.",
+  "Restore tabs on start": "Ishga tushganda tablarni tiklash",
+  "Reopen the tabs and split panes you had open last time.":
+    "Oxirgi marta ochiq turgan tab va panellar qayta ochiladi.",
+  "Keep running in the background": "Fonda ishlashda davom etish",
+  "Closing the window leaves Termly in the system tray (menu bar on macOS), so AI agents can still reach your servers. Approvals arrive as notifications. Quit from the tray icon.":
+    "Oyna yopilsa, Termly tizim treyida (macOSʼda menyu qatorida) qoladi va AI agentlar serverlaringizga kira oladi. Tasdiqlash soʻrovlari bildirishnoma boʻlib keladi. Chiqish — trey belgisi orqali.",
+  "Require {method} for saved passwords":
+    "Saqlangan parollar uchun {method} talab qilish",
+  "Before Termly uses a saved password, key passphrase or sudo password, {method} confirms it is you. One confirmation lasts 15 minutes.":
+    "Termly saqlangan parol, kalit passphraseʼi yoki sudo parolini ishlatishidan oldin {method} sizligingizni tasdiqlaydi. Bitta tasdiq 15 daqiqa amal qiladi.",
+
+  // Telegram
+  Off: "Oʻchiq",
+  On: "Yoqiq",
+  Failures: "Xatolar",
+  All: "Hammasi",
+  "Approve from your phone (Telegram)": "Telefondan tasdiqlash (Telegram)",
+  "Approval requests also go to your own Telegram bot, with Approve and Deny buttons, and each approved command's result follows. Send /help to the bot for history, failures, daily numbers and the kill switch. Commands and their output pass through Telegram's servers.":
+    "Tasdiqlash soʻrovlari oʻzingizning Telegram botingizga ham Tasdiqlash va Rad etish tugmalari bilan boradi, tasdiqlangan har bir buyruq natijasi ham keladi. Tarix, xatolar, kunlik raqamlar va favqulodda oʻchirgich uchun botga /help yuboring. Buyruqlar va ularning natijasi Telegram serverlari orqali oʻtadi.",
+  "In Telegram, open {bot}, send {command} and pick a name.":
+    "Telegramʼda {bot}ʼni oching, {command} yuboring va nom tanlang.",
+  "Paste the token it gives you here.":
+    "U bergan tokenni shu yerga joylashtiring.",
+  Connect: "Ulash",
+  "Open {bot} in Telegram and send this message. The code works for 10 minutes.":
+    "Telegramʼda {bot}ʼni oching va shu xabarni yuboring. Kod 10 daqiqa ishlaydi.",
+  "Use another bot": "Boshqa bot ishlatish",
+  "Send approval requests to Telegram":
+    "Tasdiqlash soʻrovlarini Telegramʼga yuborish",
+  "Termly always asks in its window too. You can also send /on or /off to @{bot}.":
+    "Termly har doim oʻz oynasida ham soʻraydi. @{bot} botiga /on yoki /off yuborsangiz ham boʻladi.",
+  "Also message me about commands that ran without asking:":
+    "Soʻramasdan bajarilgan buyruqlar haqida ham xabar berish:",
+  "Linked to {user} through {bot}": "{user} {bot} orqali bogʻlangan",
+  "your chat": "Chatingiz",
+  "Sent. Check Telegram.": "Yuborildi. Telegramʼni tekshiring.",
+  "Send a test": "Sinov xabari yuborish",
+  Disconnect: "Uzish",
+
+  // Connection test
+  "Connecting…": "Ulanmoqda…",
+  "Connected in {ms} ms": "{ms} ms ichida ulandi",
+  "via {method}": "usul: {method}",
+  "First connection to jump host {name}":
+    "{name} jump hostiga birinchi ulanish",
+  "First connection to this server": "Bu serverga birinchi ulanish",
+  "Check that this {algorithm} fingerprint matches the server before trusting it.":
+    "Ishonch bildirishdan oldin bu {algorithm} fingerprint serverniki bilan mosligini tekshiring.",
+  "Trust and connect": "Ishonish va ulanish",
+  "Server refused the login": "Server kirishni rad etdi",
+  "Could not connect": "Ulanib boʻlmadi",
+  "Key of jump host {name} has changed":
+    "{name} jump hostining kaliti oʻzgargan",
+  "Server key has changed": "Server kaliti oʻzgargan",
+  "The server presents a different key than the one recorded. This can mean someone is intercepting the connection, so Termly did not connect. It is expected only after the server was reinstalled or its SSH keys were regenerated.":
+    "Server yozib olinganidan boshqa kalit koʻrsatyapti. Kimdir ulanishni ushlab turgan boʻlishi mumkin, shuning uchun Termly ulanmadi. Bu faqat server qayta oʻrnatilgan yoki SSH kalitlari qayta yaratilgan boʻlsa normal holat.",
+  "Replace the key only if you know why it changed. If you can, compare the fingerprint above with the server's own ({command} on its host key). Termly records the new key in its own file; your ~/.ssh/known_hosts is not changed.":
+    "Kalitni faqat nega oʻzgarganini bilsangiz almashtiring. Iloji boʻlsa, yuqoridagi fingerprintni serverning oʻzidagisi bilan solishtiring (host kalitida {command}). Termly yangi kalitni oʻz fayliga yozadi; ~/.ssh/known_hosts faylingiz oʻzgarmaydi.",
+  "Replace key and connect": "Kalitni almashtirib ulanish",
+  "The server was reinstalled…": "Server qayta oʻrnatilgan…",
+
+  // AI activity
+  Agent: "Agent",
+  Reason: "Sabab",
+  "Decided by": "Kim hal qildi",
+  "(command edited)": "(buyruq tahrirlangan)",
+  policy: "siyosat",
+  user: "siz",
+  timeout: "vaqt tugadi",
+  "kill switch": "favqulodda oʻchirgich",
+  Exit: "Chiqish kodi",
+  Took: "Davomiyligi",
+  "AI activity": "AI faolligi",
+  "Kill switch: turn agent access off and cancel everything":
+    "Favqulodda oʻchirgich: agentlar ruxsatini oʻchirib, hammasini bekor qiladi",
+  "All agent access stopped": "Agentlarning barcha ruxsati toʻxtatildi",
+  "Stop all": "Hammasini toʻxtatish",
+  "Search tool, host, command…": "Vosita, host, buyruqni qidirish…",
+  "Nothing matches.": "Mos keladigani yoʻq.",
+  "No agent activity yet.": "Hali agent faolligi yoʻq.",
+  "Connect an agent": "Agentni ulash",
+
+  // Rules
+  "Always ask": "Soʻrash",
+  Allow: "Ruxsat",
+  Deny: "Rad etish",
+  "All hosts": "Barcha hostlar",
+  "Removed host": "Olib tashlangan host",
+  "Could not save the rule": "Qoidani saqlab boʻlmadi",
+  "A rule matches an agent's command, or the file path for file tools. {star} matches any text. The most specific rule wins (host, then tag, then all hosts). Blocked commands stay blocked, read-only hosts stay read-only, and an allow rule never covers chained commands such as {example}.":
+    "Qoida agent buyrugʻiga, fayl vositalarida esa fayl yoʻliga solishtiriladi. {star} istalgan matnga mos keladi. Eng aniq qoida ustun (host, keyin teg, keyin barcha hostlar). Taqiqlangan buyruqlar taqiqligicha, faqat oʻqish hostlari shundayligicha qoladi, ruxsat qoidasi esa {example} kabi zanjirlangan buyruqlarga hech qachon taalluqli emas.",
+  "Remove rule": "Qoidani olib tashlash",
+  "No rules yet. Each host's access level decides.":
+    "Hali qoida yoʻq. Har bir hostning kirish darajasi hal qiladi.",
+  "New rule": "Yangi qoida",
+  "Where the rule applies": "Qoida qayerda amal qiladi",
+  Tags: "Teglar",
+  Hosts: "Hostlar",
+  "Add rule": "Qoida qoʻshish",
+  "Asks you first, even on auto hosts and for read-only tools.":
+    "Avval sizdan soʻraydi, hatto avto hostlarda va faqat oʻqiydigan vositalarda ham.",
+  "Runs without asking, even if Termly would flag it as risky. Keep the pattern narrow.":
+    "Termly xavfli deb belgilasa ham, soʻramasdan bajariladi. Shablonni tor tuting.",
+  "The agent is refused and told not to work around it.":
+    "Agentga rad javobi beriladi va aylanib oʻtmaslik aytiladi.",
+
+  // Approval
+  "{agent} wants to {tool}": "{agent} ruxsat soʻrayapti: {tool}",
+  "Runs through sudo": "sudo orqali bajariladi",
+  "as root": "root sifatida",
+  "+{n} waiting": "yana {n} ta kutmoqda",
+  "Nothing runs until you approve. You can deny and tell the agent what to do instead.":
+    "Siz tasdiqlamaguningizcha hech narsa bajarilmaydi. Rad etib, agentga oʻrniga nima qilishni aytishingiz mumkin.",
+  "Flagged as risky: {risk}": "Xavfli deb belgilandi: {risk}",
+  "Agent's reason": "Agent aytgan sabab",
+  "No reason given.": "Sababi aytilmagan.",
+  "File to read": "Oʻqiladigan fayl",
+  "Its content goes to the agent and the AI provider behind it.":
+    "Uning mazmuni agentga va uning ortidagi AI provayderga boradi.",
+  "New file {path}": "Yangi fayl {path}",
+  "Changes to {path}": "{path} oʻzgarishlari",
+  "The current file is kept as a .termly-bak copy next to it.":
+    "Joriy fayl yonida .termly-bak nusxasi boʻlib saqlanadi.",
+  Command: "Buyruq",
+  "Edited — your version will run":
+    "Tahrirlandi — sizning variantingiz bajariladi",
+  Editable: "Tahrirlash mumkin",
+  "{esc} deny · {enter} approve": "{esc} rad etish · {enter} tasdiqlash",
+  "Run my version": "Mening variantimni bajarish",
+  Approve: "Tasdiqlash",
+  From: "Qayerdan",
+  "Content sent by the agent": "Agent yuborgan mazmun",
+  To: "Qayerga",
+  Size: "Hajmi",
+  "mode {mode}": "ruxsatlar {mode}",
+  "This copies a file from your computer to the server. Check that it holds nothing you want to keep private.":
+    "Bu kompyuteringizdagi faylni serverga nusxalaydi. Ichida maxfiy qolishi kerak boʻlgan narsa yoʻqligini tekshiring.",
+  "An existing file is kept as a .termly-bak copy next to it.":
+    "Mavjud fayl yonida .termly-bak nusxasi boʻlib saqlanadi.",
+  "{n} unchanged lines": "{n} ta oʻzgarmagan qator",
+  "The current file could not be read in full; the diff may be incomplete.":
+    "Joriy faylni toʻliq oʻqib boʻlmadi; diff toʻliq boʻlmasligi mumkin.",
+
+  // Command palette
+  "Command palette": "Buyruqlar palitrasi",
+  Actions: "Amallar",
+  "Split right": "Oʻngga boʻlish",
+  "Split down": "Pastga boʻlish",
+  "Browse files on this host": "Shu host fayllarini koʻrish",
+  "sftp upload download": "sftp yuklash yuklab olish",
+  "Toggle broadcast to all panes":
+    "Barcha panellarga birdan yozishni yoqish/oʻchirish",
+  "Manage snippets": "Snippetlarni boshqarish",
+  "Import SSH config": "SSH configʼni import qilish",
+  "Show AI activity": "AI faolligini koʻrsatish",
+  "Toggle light / dark theme": "Yorugʻ / qorongʻi mavzuni almashtirish",
+  "changelog release notes": "changelog oʻzgarishlar",
+  "Open a terminal on…": "Terminal ochiladigan host…",
+  "Browse files on…": "Fayllari koʻriladigan host…",
+  "Run a snippet in the focused terminal…":
+    "Faol terminalda snippet ishga tushirish…",
+  "Search hosts, snippets and actions…": "Host, snippet va amallarni qidirish…",
+  "No hosts yet.": "Hali host yoʻq.",
+  "No matches.": "Hech narsa topilmadi.",
+
+  // AI agents dialog
+  "Run in a terminal:": "Terminalda bajaring:",
+  "Add to {path}, then restart Claude Desktop:":
+    "{path} fayliga qoʻshing, soʻng Claude Desktopʼni qayta ishga tushiring:",
+  "Add to {path}:": "{path} fayliga qoʻshing:",
+  "Any MCP client with streamable HTTP:":
+    "Streamable HTTPʼli istalgan MCP klient:",
+  "Each agent gets its own token, shows up by this name in approvals and the activity log, and can be turned off on its own.":
+    "Har bir agent oʻz tokenini oladi, tasdiqlash va faollik jurnalida shu nom bilan koʻrinadi va alohida oʻchirilishi mumkin.",
+  "Add agent": "Agent qoʻshish",
+  "e.g. Claude Code on laptop": "masalan, noutbukdagi Claude Code",
+  "{name} options": "{name} parametrlari",
+  "Rename agent": "Agent nomini oʻzgartirish",
+  "New token for {name}?": "{name} uchun yangi token olinsinmi?",
+  "Its current setup stops working and anything it is doing now is stopped. Copy the new setup into the agent afterwards.":
+    "Hozirgi sozlamasi ishlamay qoladi va ayni damdagi ishi toʻxtatiladi. Keyin yangi sozlamani agentga nusxalang.",
+  "New token": "Yangi token",
+  "Its token stops working at once and anything it is doing now is stopped. Its past activity stays in the log.":
+    "Tokeni darhol ishlamay qoladi va ayni damdagi ishi toʻxtatiladi. Oldingi faolligi jurnalda qoladi.",
+  "Add an agent": "Agent qoʻshish",
+  Agents: "Agentlar",
+  "No agents. Add one to get its setup.":
+    "Agent yoʻq. Sozlamasini olish uchun qoʻshing.",
+  "Set up {name}": "{name} sozlamasi",
+  Other: "Boshqa",
+  "Claude Desktop starts Termly as a small bridge; keep the app open.":
+    "Claude Desktop Termlyʼni kichik koʻprik sifatida ishga tushiradi; ilova ochiq tursin.",
+  "The token works like a password for this agent.":
+    "Token bu agent uchun parol kabi ishlaydi.",
+  "Hide token": "Tokenni yashirish",
+  "Show token": "Tokenni koʻrsatish",
+  "This agent is off; Termly refuses its calls until you turn it on.":
+    "Bu agent oʻchiq; yoqmaguningizcha Termly uning soʻrovlarini rad etadi.",
+  "AI agents": "AI agentlar",
+  "Agents reach your servers through Termly on this computer. They see host aliases only, never addresses, keys or passwords.":
+    "Agentlar serverlaringizga shu kompyuterdagi Termly orqali kiradi. Ular faqat host aliaslarini koʻradi, manzil, kalit yoki parollarni hech qachon koʻrmaydi.",
+  "Agent access is available in the desktop app.":
+    "Agentlar ruxsati desktop ilovada ishlaydi.",
+  "Agent access is on": "Agentlar ruxsati yoqiq",
+  "Agent access is off": "Agentlar ruxsati oʻchiq",
+  "Agents cannot connect": "Agentlar ulana olmaydi",
+  "Turn off": "Oʻchirish",
+  "Turn on": "Yoqish",
+  "Agents ({n})": "Agentlar ({n})",
+  "Rules ({n})": "Qoidalar ({n})",
+
+  // Hosts panel
+  "The host and its saved password or passphrase are removed from this computer. The server itself is not touched.":
+    "Host va uning saqlangan paroli yoki passphraseʼi shu kompyuterdan oʻchiriladi. Serverning oʻziga tegilmaydi.",
+  "Deleted {name}": "{name} oʻchirildi",
+  "Could not delete host": "Hostni oʻchirib boʻlmadi",
+  "Move to folder": "Papkaga koʻchirish",
+  "Remove from folder": "Papkadan chiqarish",
+  "Agent access: {level}": "Agentlar ruxsati: {level}",
+  "read-only": "faqat oʻqish",
+  ask: "soʻrash",
+  auto: "avto",
+  password: "parol",
+  key: "kalit",
+  agent: "agent",
+  "Open terminal": "Terminal ochish",
+  "Open terminal on {name}": "{name}: terminal ochish",
+  "Browse files (SFTP)": "Fayllarni koʻrish (SFTP)",
+  "Browse files on {name}": "{name}: fayllarni koʻrish",
+  "Browse files": "Fayllarni koʻrish",
+  "Test connection": "Ulanishni tekshirish",
+  "Test {name}": "{name}: tekshirish",
+  "Open in split": "Yonma-yon ochish",
+  "New host in this folder": "Shu papkada yangi host",
+  "New host in {name}": "{name} papkasida yangi host",
+  "New host here…": "Shu yerda yangi host…",
+  "Rename folder…": "Papka nomini oʻzgartirish…",
+  "Drag hosts here": "Hostlarni shu yerga torting",
+  "Import ~/.ssh/config": "~/.ssh/configʼni import qilish",
+  "Filter hosts": "Hostlarni saralash",
+  "No hosts yet": "Hali host yoʻq",
+  "Add a server or import your {path}.":
+    "Server qoʻshing yoki {path} faylingizni import qiling.",
+  "No hosts match “{filter}”": "“{filter}” boʻyicha host topilmadi",
+
+  // Host dialog
+  "Private key": "Maxfiy kalit",
+  Password: "Parol",
+  "Agent / default": "Agent / standart",
+  "Read-only": "Faqat oʻqish",
+  "Agents can only look: metrics, logs, status. Nothing that changes the server.":
+    "Agentlar faqat koʻra oladi: metrikalar, loglar, holat. Serverni oʻzgartiradigan hech narsa yoʻq.",
+  Ask: "Soʻrash",
+  "Every change an agent wants to make waits for your approval.":
+    "Agent qilmoqchi boʻlgan har bir oʻzgarish sizning tasdigʻingizni kutadi.",
+  Auto: "Avto",
+  "Safe changes run on their own; dangerous commands still wait for you.":
+    "Xavfsiz oʻzgarishlar oʻzi bajariladi; xavfli buyruqlar baribir sizni kutadi.",
+  "Root commands work only where sudo needs no password (NOPASSWD in sudoers).":
+    "Root buyruqlari faqat sudo parol soʻramaydigan joyda ishlaydi (sudoersʼda NOPASSWD).",
+  "sudo gets the login password. Agents never see it.":
+    "sudo login parolini oladi. Agentlar uni hech qachon koʻrmaydi.",
+  "sudo gets this password. Agents never see it.":
+    "sudo shu parolni oladi. Agentlar uni hech qachon koʻrmaydi.",
+  "Changes an agent asks to make as root always wait for your approval.":
+    "Agent root sifatida qilmoqchi boʻlgan oʻzgarishlar har doim tasdigʻingizni kutadi.",
+  "No password": "Parolsiz",
+  "Login password": "Login paroli",
+  "Sudo password": "Sudo paroli",
+  "Choose a private key": "Maxfiy kalitni tanlang",
+  Hide: "Yashirish",
+  Show: "Koʻrsatish",
+  "Saved {name}": "{name} saqlandi",
+  "Added {name}": "{name} qoʻshildi",
+  "Could not save host": "Hostni saqlab boʻlmadi",
+  "Passwords and passphrases go to the OS keychain, never to agents.":
+    "Parol va passphraseʼlar tizim kalitlar omboriga yoziladi, agentlarga hech qachon berilmaydi.",
+  Alias: "Alias",
+  "The name agents use for this server. Letters, digits, - _ .":
+    "Agentlar bu server uchun ishlatadigan nom. Harf, raqam, - _ .",
+  Address: "Manzil",
+  "203.0.113.10 or server.example.com": "203.0.113.10 yoki server.example.com",
+  Port: "Port",
+  User: "Foydalanuvchi",
+  Authentication: "Autentifikatsiya",
+  "Private key file": "Maxfiy kalit fayli",
+  "Browse…": "Tanlash…",
+  Passphrase: "Passphrase",
+  Stored: "Saqlangan",
+  Optional: "Ixtiyoriy",
+  "•••••• (unchanged)": "•••••• (oʻzgarmagan)",
+  "Like the ssh command: keys in ssh-agent (or Pageant / OpenSSH agent on Windows) first, then {keys}.":
+    "ssh buyrugʻi kabi: avval ssh-agent (Windowsʼda Pageant / OpenSSH agent) kalitlari, keyin {keys}.",
+  Folder: "Papka",
+  "Groups hosts in the list": "Roʻyxatda hostlarni guruhlaydi",
+  none: "yoʻq",
+  "Comma separated, e.g. prod, eu": "Vergul bilan, masalan prod, eu",
+  "Jump host": "Jump host",
+  "Connect through another saved host first, like ssh -J (bastion)":
+    "Avval boshqa saqlangan host orqali ulanish, ssh -J kabi (bastion)",
+  "Direct connection": "Toʻgʻridan-toʻgʻri ulanish",
+  "AI agent access": "AI agentlar ruxsati",
+  "Logs in as root, so agents need no sudo here.":
+    "Root sifatida kiradi, shuning uchun agentlarga sudo kerak emas.",
+  "Root commands (sudo)": "Root buyruqlari (sudo)",
+  "A password cannot contain a line break":
+    "Parolda yangi qator belgisi boʻlishi mumkin emas",
+  "Kept in the OS keychain": "Tizim kalitlar omborida saqlanadi",
+  "Add host": "Host qoʻshish",
+
+  // Files
+  Upload: "Serverga yuklash",
+  Download: "Yuklab olish",
+  "Upload {n} items": "{n} ta elementni serverga yuklash",
+  "Download {n} items": "{n} ta elementni yuklab olish",
+  "Could not open the file": "Faylni ochib boʻlmadi",
+  "Could not open {name}": "{name} ochilmadi",
+  "In {path}": "Joyi: {path}",
+  "Could not create the folder": "Papkani yaratib boʻlmadi",
+  "Could not rename": "Nomini oʻzgartirib boʻlmadi",
+  "Delete {n} items?": "{n} ta element oʻchirilsinmi?",
+  "They are removed from {where} for good, folders with everything inside. This cannot be undone.":
+    "Ular butunlay oʻchiriladi ({where}), papkalar ichidagi hamma narsa bilan. Buni qaytarib boʻlmaydi.",
+  "Could not delete": "Oʻchirib boʻlmadi",
+  "Up one folder": "Bir papka yuqoriga",
+  "Home folder": "Uy papkasi",
+  "Hide dotfiles": "Yashirin fayllarni berkitish",
+  "Show dotfiles": "Yashirin fayllarni koʻrsatish",
+  "{name} path": "{name}: yoʻl",
+  Name: "Nomi",
+  Modified: "Oʻzgargan",
+  "Files on {name}": "{name}: fayllar",
+  "Only dotfiles here": "Bu yerda faqat yashirin fayllar bor",
+  "This folder is empty": "Bu papka boʻsh",
+  "Drag files here from the other side.":
+    "Fayllarni narigi tomondan shu yerga torting.",
+  "{n} selected": "{n} tasi tanlangan",
+  done: "tayyor",
+  cancelled: "bekor qilindi",
+  "Cancel {name}": "{name}: bekor qilish",
+  Transfers: "Uzatishlar",
+  "Clear finished": "Tugaganlarini tozalash",
+  "Open a folder on this computer first": "Avval shu kompyuterda papka oching",
+  "Open a folder on {name} first": "Avval {name} hostida papka oching",
+  "Replace {name}?": "{name} almashtirilsinmi?",
+  "Replace {n} items?": "{n} ta element almashtirilsinmi?",
+  "Already in {path}. Files are overwritten; folders are merged, and files in them with the same name are overwritten.":
+    "{path} ichida allaqachon bor. Fayllar ustiga yoziladi; papkalar birlashtiriladi va ulardagi bir xil nomli fayllar ustiga yoziladi.",
+  Replace: "Almashtirish",
+  "Upload failed": "Serverga yuklab boʻlmadi",
+  "Download failed": "Yuklab olib boʻlmadi",
+  "Could not start the transfer": "Uzatishni boshlab boʻlmadi",
+  "Connecting to {name}…": "{name} hostiga ulanmoqda…",
+  "Could not open files on {name}": "{name} fayllarini ochib boʻlmadi",
+  "Edit host": "Hostni tahrirlash",
+  Retry: "Qayta urinish",
+  "Connection to {name} lost": "{name} bilan ulanish uzildi",
+  Reconnect: "Qayta ulanish",
+
+  // Editor
+  "Plain text": "Oddiy matn",
+  "Could not save {name}": "{name} saqlanmadi",
+  "Reload {name}?": "{name} qayta yuklansinmi?",
+  "Your unsaved changes are replaced by the file on disk.":
+    "Saqlanmagan oʻzgarishlaringiz oʻrniga diskdagi fayl keladi.",
+  Reload: "Qayta yuklash",
+  "Could not reload {name}": "{name} qayta yuklanmadi",
+  "From its owner and permissions, your login probably cannot save this file":
+    "Egasi va ruxsatlariga qaraganda, loginingiz bu faylni saqlay olmasa kerak",
+  "Probably read-only": "Ehtimol faqat oʻqish uchun",
+  "Wrap long lines": "Uzun qatorlarni oʻrash",
+  "Reload from disk": "Diskdan qayta yuklash",
+  Saved: "Saqlangan",
+  "{name} changed on this computer": "{name} shu kompyuterda oʻzgargan",
+  "{name} changed on {where}": "{name} {where} hostida oʻzgargan",
+  "{name} was deleted on this computer": "{name} shu kompyuterda oʻchirilgan",
+  "{name} was deleted on {where}": "{name} {where} hostida oʻchirilgan",
+  "Someone or something else changed this file after you opened it. Nothing has been written yet.":
+    "Siz ochganingizdan keyin bu faylni kimdir yoki nimadir oʻzgartirgan. Hali hech narsa yozilmadi.",
+  "It is gone since you opened it. Saving creates it again.":
+    "Siz ochganingizdan keyin u yoʻqolgan. Saqlasangiz, qaytadan yaratiladi.",
+  "What overwriting would change": "Ustiga yozish nimani oʻzgartiradi",
+  "The file is too large to compare here.":
+    "Fayl bu yerda solishtirish uchun juda katta.",
+  "Discard mine, load theirs": "Menikidan voz kechib, ularnikini yuklash",
+  Overwrite: "Ustiga yozish",
+  "Create again": "Qayta yaratish",
+
+  // Terminal
+  "Broadcast on: typing goes to all {n} panes":
+    "Birdan yozish yoqiq: yozganingiz {n} ta panelning hammasiga boradi",
+  "{keys} to stop": "Toʻxtatish: {keys}",
+  "Close {name} pane": "{name} panelini yopish",
+  "[connection lost]": "[ulanish uzildi]",
+  "Connection to {name} lost. Reconnecting in {s}s":
+    "{name} bilan ulanish uzildi. {s} soniyadan keyin qayta ulanadi",
+  "attempt {n}": "{n}-urinish",
+  Stop: "Toʻxtatish",
+  Now: "Hozir",
+  "Session ended": "Sessiya tugadi",
+  "Session ended (exit {code})": "Sessiya tugadi (chiqish kodi {code})",
+
+  // Welcome
+  "Password, key or ssh-agent": "Parol, kalit yoki ssh-agent",
+  "Bring hosts from ~/.ssh/config": "Hostlarni ~/.ssh/configʼdan olish",
+  "Claude Code, Claude Desktop, Cursor": "Claude Code, Claude Desktop, Cursor",
+  "SSH client and safe MCP gateway · agents do the work, you keep the keys":
+    "SSH klient va xavfsiz MCP gateway · ishni agentlar qiladi, kalitlar sizda qoladi",
+  Soon: "Tez orada",
+  "How agents reach your servers": "Agentlar serverlaringizga qanday kiradi",
+  "Agents see host aliases only, never keys or passwords. Each host has a level: {readOnly}, {ask} or {auto}. Dangerous commands always wait for your approval, and every action is logged.":
+    "Agentlar faqat host aliaslarini koʻradi, kalit yoki parollarni hech qachon koʻrmaydi. Har bir hostning darajasi bor: {readOnly}, {ask} yoki {auto}. Xavfli buyruqlar har doim tasdigʻingizni kutadi va har bir amal jurnalga yoziladi.",
+  Shortcuts: "Tezkor tugmalar",
+
+  // Support
+  "Support Termly": "Termlyʼni qoʻllab-quvvatlash",
+  "Termly is free and open source. A star on GitHub helps other people find it.":
+    "Termly bepul va ochiq kodli. GitHubʼdagi yulduzcha uni boshqalar ham topishiga yordam beradi.",
+  "Star on GitHub": "GitHubʼda yulduzcha bosish",
+  "Report a problem or idea": "Muammo yoki gʻoya yuborish",
+  "Made by": "Muallif",
+  "Backend Engineer · Uzbekistan": "Backend Engineer · Oʻzbekiston",
+  Website: "Veb-sayt",
+  GitHub: "GitHub",
+  YouTube: "YouTube",
+  Telegram: "Telegram",
+  "Could not open the link": "Havolani ochib boʻlmadi",
+  "github star author": "github yulduzcha muallif",
+
+  // What's new
+  "Split a terminal": "Terminalni boʻlish",
+  "Open a terminal first, then split it":
+    "Avval terminal oching, keyin boʻling",
+  "Turn on broadcast": "Birdan yozishni yoqish",
+  "Broadcast needs a split terminal":
+    "Birdan yozish uchun boʻlingan terminal kerak",
+  "Split one with Ctrl+Shift+D first.": "Avval Ctrl+Shift+D bilan boʻling.",
+  "Open snippets": "Snippetlarni ochish",
+  "Open settings": "Sozlamalarni ochish",
+  "Open AI agents": "AI agentlarni ochish",
+  "Show activity": "Faollikni koʻrsatish",
+  "Open palette": "Palitrani ochish",
+  "Add a host": "Host qoʻshish",
+  Import: "Import qilish",
+  New: "Yangi",
+  Improved: "Yaxshilandi",
+  Fixed: "Tuzatildi",
+  Installed: "Oʻrnatilgan",
+  Latest: "Soʻnggi",
+  "You have Termly {version}.": "Sizda Termly {version}.",
+  "Everything that changed, version by version.":
+    "Barcha oʻzgarishlar, versiyama-versiya.",
+};

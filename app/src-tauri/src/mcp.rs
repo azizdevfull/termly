@@ -106,9 +106,11 @@ impl AppBackend {
         if !state.secrets.has(&key) {
             return Err(missing.into());
         }
-        state
-            .unlock
-            .ensure(&format!("use the sudo password for {}", host.alias))?;
+        state.unlock.ensure(&crate::i18n::trf!(
+            "use the sudo password for {}",
+            "{} uchun sudo parolini ishlatish",
+            host.alias
+        ))?;
         let password = state.secrets.get(&key).ok_or(missing)?;
         if password.contains(['\n', '\r']) {
             return Err("the saved sudo password contains a line break".into());
@@ -206,13 +208,23 @@ impl AppBackend {
         if request.command.chars().nth(MAX).is_some() {
             command.push('…');
         }
-        let root = if request.as_root { " as root" } else { "" };
+        let root = if request.as_root {
+            crate::i18n::tr(" as root", " (root sifatida)")
+        } else {
+            ""
+        };
         crate::background::notify(
             &self.app,
-            &format!("{} needs your approval", request.agent),
-            &format!(
+            &crate::i18n::trf!(
+                "{} needs your approval",
+                "{} tasdigʻingizni kutmoqda",
+                request.agent
+            ),
+            &crate::i18n::trf!(
                 "{} on {}{root}: {command}\nOpen Termly from the tray to answer.",
-                request.tool, request.host_alias
+                "{} · {}{root}: {command}\nJavob berish uchun Termlyʼni treydan oching.",
+                request.tool,
+                request.host_alias
             ),
         )
     }

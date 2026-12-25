@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { tr } from "@/lib/i18n";
 
 interface AskOptions {
   title: string;
@@ -86,7 +87,7 @@ export function AskDialog() {
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => close(null)}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button
             variant={opts?.danger ? "destructive" : "default"}

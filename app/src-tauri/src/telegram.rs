@@ -27,6 +27,7 @@ use termly_core::PermissionLevel;
 use termly_mcp::{Activity, Approval, ApprovalRequest};
 
 use crate::hosts::AppState;
+use crate::i18n::{tr, trf};
 use report::Entry;
 
 const TOKEN_KEY: &str = "telegram:bot-token";
@@ -55,19 +56,64 @@ const LIST_MAX: usize = 20;
 /// Audit lines read for searches and counts.
 const SCAN: usize = 2000;
 
-const COMMANDS: &[(&str, &str)] = &[
-    ("history", "Recent commands and their results"),
-    ("failed", "Recent failures and denials"),
-    ("find", "Search history: /find nginx"),
-    ("pending", "Approvals waiting for you"),
-    ("stats", "Numbers for the last 24 hours"),
-    ("status", "Agent access, agents and hosts"),
-    ("on", "Send approval requests here"),
-    ("off", "Stop sending approval requests here"),
-    ("hosts", "Hosts and their access levels"),
-    ("notify", "When to message you about commands"),
-    ("stop", "Kill switch: turn agent access off"),
-    ("help", "What this bot can do"),
+/// Command, and what it does in English and Uzbek.
+const COMMANDS: &[(&str, &str, &str)] = &[
+    (
+        "history",
+        "Recent commands and their results",
+        "Soʻnggi buyruqlar va natijalari",
+    ),
+    (
+        "failed",
+        "Recent failures and denials",
+        "Soʻnggi xatolar va rad etishlar",
+    ),
+    (
+        "find",
+        "Search history: /find nginx",
+        "Tarixdan qidirish: /find nginx",
+    ),
+    (
+        "pending",
+        "Approvals waiting for you",
+        "Tasdigʻingizni kutayotganlar",
+    ),
+    (
+        "stats",
+        "Numbers for the last 24 hours",
+        "Oxirgi 24 soat raqamlari",
+    ),
+    (
+        "status",
+        "Agent access, agents and hosts",
+        "Agentlar ruxsati, agentlar va hostlar",
+    ),
+    (
+        "on",
+        "Send approval requests here",
+        "Tasdiqlash soʻrovlarini shu yerga yuborish",
+    ),
+    (
+        "off",
+        "Stop sending approval requests here",
+        "Tasdiqlash soʻrovlarini shu yerga yubormaslik",
+    ),
+    (
+        "hosts",
+        "Hosts and their access levels",
+        "Hostlar va kirish darajalari",
+    ),
+    (
+        "notify",
+        "When to message you about commands",
+        "Buyruqlar haqida qachon xabar berish",
+    ),
+    (
+        "stop",
+        "Kill switch: turn agent access off",
+        "Favqulodda oʻchirgich: agentlar ruxsatini oʻchirish",
+    ),
+    ("help", "What this bot can do", "Bu bot nimalar qila oladi"),
 ];
 
 pub const EVENT_STATUS: &str = "telegram://status";
@@ -243,19 +289,24 @@ fn new_code() -> String {
 }
 
 fn request_text(request: &ApprovalRequest) -> String {
-    let mut text = format!(
+    let mut text = trf!(
         "🔐 <b>{}</b> needs your approval\n<b>Host:</b> {}{}\n<b>Action:</b> {}",
+        "🔐 <b>{}</b> tasdigʻingizni kutmoqda\n<b>Host:</b> {}{}\n<b>Amal:</b> {}",
         escape(&request.agent),
         escape(&request.host_alias),
         if request.as_root {
-            " · <b>as root</b>"
+            tr(" · <b>as root</b>", " · <b>root sifatida</b>")
         } else {
             ""
         },
         escape(&request.tool),
     );
     if let Some(reason) = &request.reason {
-        text.push_str(&format!("\n<b>Why:</b> {}", escape(&shorten(reason, 300))));
+        text.push_str(&trf!(
+            "\n<b>Why:</b> {}",
+            "\n<b>Sabab:</b> {}",
+            escape(&shorten(reason, 300))
+        ));
     }
     if let Some(risk) = &request.risk {
         text.push_str(&format!("\n⚠️ {}", escape(risk)));
@@ -269,25 +320,41 @@ fn request_text(request: &ApprovalRequest) -> String {
 
 fn switch_text(enabled: bool) -> &'static str {
     if enabled {
-        "🔔 Approval requests are <b>sent here</b>.\nTermly still asks in its window too.\n\n/off stops them, /on brings them back."
+        tr(
+            "🔔 Approval requests are <b>sent here</b>.\nTermly still asks in its window too.\n\n/off stops them, /on brings them back.",
+            "🔔 Tasdiqlash soʻrovlari <b>shu yerga yuboriladi</b>.\nTermly oʻz oynasida ham soʻraydi.\n\n/off toʻxtatadi, /on qayta yoqadi.",
+        )
     } else {
-        "🔕 Approval requests are <b>not sent here</b>.\nTermly still asks in its window.\n\n/on brings them back, /off stops them."
+        tr(
+            "🔕 Approval requests are <b>not sent here</b>.\nTermly still asks in its window.\n\n/on brings them back, /off stops them.",
+            "🔕 Tasdiqlash soʻrovlari <b>shu yerga yuborilmaydi</b>.\nTermly oʻz oynasida soʻrayveradi.\n\n/on qayta yoqadi, /off toʻxtatadi.",
+        )
     }
 }
 
 fn switch_buttons(enabled: bool) -> Value {
     if enabled {
-        json!([[{ "text": "🔕 Turn off", "callback_data": TURN_OFF }]])
+        json!([[{ "text": tr("🔕 Turn off", "🔕 Oʻchirish"), "callback_data": TURN_OFF }]])
     } else {
-        json!([[{ "text": "🔔 Turn on", "callback_data": TURN_ON }]])
+        json!([[{ "text": tr("🔔 Turn on", "🔔 Yoqish"), "callback_data": TURN_ON }]])
     }
 }
 
 fn outcome_text(answer: &Approval) -> String {
     match answer {
-        Approval::Approved { command: None } => "✅ <b>Approved</b>".into(),
-        Approval::Approved { command: Some(_) } => "✅ <b>Approved</b> (edited in Termly)".into(),
-        Approval::Denied(reason) => format!("❌ <b>Denied</b>: {}", escape(reason)),
+        Approval::Approved { command: None } => {
+            tr("✅ <b>Approved</b>", "✅ <b>Tasdiqlandi</b>").into()
+        }
+        Approval::Approved { command: Some(_) } => tr(
+            "✅ <b>Approved</b> (edited in Termly)",
+            "✅ <b>Tasdiqlandi</b> (Termlyʼda tahrirlandi)",
+        )
+        .into(),
+        Approval::Denied(reason) => trf!(
+            "❌ <b>Denied</b>: {}",
+            "❌ <b>Rad etildi</b>: {}",
+            escape(report::known(reason))
+        ),
     }
 }
 
@@ -514,14 +581,14 @@ impl Telegram {
         };
         if let Some((_, pending)) = approved {
             let text = report::result_text(&pending.text, &entry);
-            let buttons = json!([[{ "text": "📄 Details", "callback_data": format!("{DETAIL}{}", entry.id) }]]);
+            let buttons = json!([[{ "text": tr("📄 Details", "📄 Batafsil"), "callback_data": format!("{DETAIL}{}", entry.id) }]]);
             self.edit_with(chat_id, pending.message_id, &text, Some(buttons))
                 .await;
             return;
         }
         let ran_alone = entry.decided_by.as_deref() == Some("policy");
         if ran_alone && lock(&self.config).notify.wants(&entry) {
-            let buttons = json!([[{ "text": "📄 Details", "callback_data": format!("{DETAIL}{}", entry.id) }]]);
+            let buttons = json!([[{ "text": tr("📄 Details", "📄 Batafsil"), "callback_data": format!("{DETAIL}{}", entry.id) }]]);
             self.say(&report::notice_text(&entry), Some(buttons)).await;
         }
     }
@@ -574,6 +641,19 @@ impl Telegram {
         self.say(&text, buttons).await;
     }
 
+    /// Fills the bot's command menu.
+    async fn set_commands(&self) {
+        let Some(token) = self.token() else { return };
+        let commands: Vec<Value> = COMMANDS
+            .iter()
+            .map(|(command, en, uz)| json!({ "command": command, "description": tr(en, uz) }))
+            .collect();
+        let body = json!({ "commands": commands, "scope": { "type": "all_private_chats" } });
+        if let Err(e) = self.call::<Value>(&token, "setMyCommands", body).await {
+            eprintln!("termly: could not set the bot's commands: {e}");
+        }
+    }
+
     async fn command(&self, app: &AppHandle, text: &str) {
         let text = text.trim();
         let (name, arg) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
@@ -587,7 +667,8 @@ impl Telegram {
             "/history" => {
                 let entries = Self::entries(app);
                 let recent: Vec<&Entry> = entries.iter().rev().take(count).collect();
-                self.list("🕘 Recent commands", &recent).await;
+                self.list(tr("🕘 Recent commands", "🕘 Soʻnggi buyruqlar"), &recent)
+                    .await;
             }
             "/failed" => {
                 let entries = Self::entries(app);
@@ -597,11 +678,15 @@ impl Telegram {
                     .filter(|e| e.is_problem())
                     .take(count)
                     .collect();
-                self.list("🔴 Recent failures", &failed).await;
+                self.list(tr("🔴 Recent failures", "🔴 Soʻnggi xatolar"), &failed)
+                    .await;
             }
             "/find" if arg.is_empty() => {
                 self.say(
-                    "Send what to look for, e.g. <code>/find nginx</code>.",
+                    tr(
+                        "Send what to look for, e.g. <code>/find nginx</code>.",
+                        "Nimani qidirishni yuboring, masalan <code>/find nginx</code>.",
+                    ),
                     None,
                 )
                 .await;
@@ -660,12 +745,16 @@ impl Telegram {
             },
             "/stop" => {
                 let buttons = json!([[
-                    { "text": "⛔ Turn agent access off", "callback_data": KILL_CONFIRM },
-                    { "text": "Cancel", "callback_data": KILL_CANCEL },
+                    { "text": tr("⛔ Turn agent access off", "⛔ Agentlar ruxsatini oʻchirish"), "callback_data": KILL_CONFIRM },
+                    { "text": tr("Cancel", "Bekor qilish"), "callback_data": KILL_CANCEL },
                 ]]);
                 self.say(
-                    "Turn agent access off? Running commands stop and waiting \
-                     approvals are denied. Only Termly on your computer can turn it on again.",
+                    tr(
+                        "Turn agent access off? Running commands stop and waiting \
+                         approvals are denied. Only Termly on your computer can turn it on again.",
+                        "Agentlar ruxsati oʻchirilsinmi? Bajarilayotgan buyruqlar toʻxtaydi va \
+                         kutayotgan soʻrovlar rad etiladi. Uni faqat kompyuteringizdagi Termly qayta yoqa oladi.",
+                    ),
                     Some(buttons),
                 )
                 .await;
@@ -684,8 +773,14 @@ impl Telegram {
             .map(|(id, p)| (id.clone(), p.message_id, p.text.clone()))
             .collect();
         if waiting.is_empty() {
-            self.say("Nothing is waiting for your approval.", None)
-                .await;
+            self.say(
+                tr(
+                    "Nothing is waiting for your approval.",
+                    "Tasdigʻingizni kutayotgan narsa yoʻq.",
+                ),
+                None,
+            )
+            .await;
             return;
         }
         for (id, old, text) in waiting {
@@ -706,7 +801,11 @@ impl Telegram {
         config.notify = mode;
         if let Err(e) = self.save(config) {
             eprintln!("termly: {e}");
-            self.say("Could not save the setting.", None).await;
+            self.say(
+                tr("Could not save the setting.", "Sozlamani saqlab boʻlmadi."),
+                None,
+            )
+            .await;
             return;
         }
         let _ = app.emit(EVENT_STATUS, self.status());
@@ -756,8 +855,9 @@ impl Telegram {
         let _ = self
             .send(
                 message.chat.id,
-                &format!(
+                &trf!(
                     "✅ Linked to Termly. Approval requests will arrive here.\n\n{}",
+                    "✅ Termlyʼga bogʻlandi. Tasdiqlash soʻrovlari shu yerga keladi.\n\n{}",
                     help_text()
                 ),
                 None,
@@ -776,7 +876,10 @@ impl Telegram {
         let notice = if from_linked {
             self.on_button(app, data, query.message.as_ref()).await
         } else {
-            "This chat is not linked to Termly."
+            tr(
+                "This chat is not linked to Termly.",
+                "Bu chat Termlyʼga bogʻlanmagan.",
+            )
         };
         let body = json!({ "callback_query_id": query.id, "text": notice });
         let _ = self
@@ -803,21 +906,24 @@ impl Telegram {
                 Approval::Denied("denied from Telegram".into())
             };
             return match crate::mcp::respond(app, id, answer) {
-                Ok(()) if approved => "Approved",
-                Ok(()) => "Denied",
+                Ok(()) if approved => tr("Approved", "Tasdiqlandi"),
+                Ok(()) => tr("Denied", "Rad etildi"),
                 Err(_) => {
                     if let (Some(chat), Some(message)) = (chat_id, message) {
                         lock(&self.messages).remove(id);
                         self.remove_buttons(chat, message.message_id).await;
                     }
-                    "This request is no longer waiting."
+                    tr(
+                        "This request is no longer waiting.",
+                        "Bu soʻrov endi kutilmayapti.",
+                    )
                 }
             };
         }
         if data == TURN_ON || data == TURN_OFF {
             let enabled = data == TURN_ON;
             if self.set_enabled(app, enabled).is_err() {
-                return "Could not save the setting.";
+                return tr("Could not save the setting.", "Sozlamani saqlab boʻlmadi.");
             }
             if let (Some(chat), Some(message)) = (chat_id, message) {
                 let now = self.enabled();
@@ -829,7 +935,11 @@ impl Telegram {
                 )
                 .await;
             }
-            return if enabled { "Turned on" } else { "Turned off" };
+            return if enabled {
+                tr("Turned on", "Yoqildi")
+            } else {
+                tr("Turned off", "Oʻchirildi")
+            };
         }
         if let Some(id) = data.strip_prefix(DETAIL) {
             let entries = Self::entries(app);
@@ -838,7 +948,10 @@ impl Telegram {
                     self.say(&report::detail_text(entry, now_ms()), None).await;
                     ""
                 }
-                None => "This entry is no longer in the history.",
+                None => tr(
+                    "This entry is no longer in the history.",
+                    "Bu yozuv tarixda endi yoʻq.",
+                ),
             };
         }
         if let Some(mode) = data.strip_prefix(MODE).and_then(Notify::parse) {
@@ -846,38 +959,41 @@ impl Telegram {
                 self.remove_buttons(chat, message.message_id).await;
             }
             self.set_notify(app, mode).await;
-            return "Saved";
+            return tr("Saved", "Saqlandi");
         }
         if data == KILL_CONFIRM || data == KILL_CANCEL {
             if let (Some(chat), Some(message)) = (chat_id, message) {
                 self.remove_buttons(chat, message.message_id).await;
             }
             if data == KILL_CANCEL {
-                return "Cancelled";
+                return tr("Cancelled", "Bekor qilindi");
             }
             return match crate::mcp::turn_off(app).await {
                 Ok(()) => {
                     self.say(
-                        "⛔ <b>Agent access is off.</b> Turn it on again in Termly on your computer.",
+                        tr("⛔ <b>Agent access is off.</b> Turn it on again in Termly on your computer.", "⛔ <b>Agentlar ruxsati oʻchirildi.</b> Uni kompyuteringizdagi Termlyʼda qayta yoqing."),
                         None,
                     )
                     .await;
-                    "Agent access is off"
+                    tr("Agent access is off", "Agentlar ruxsati oʻchirildi")
                 }
                 Err(e) => {
                     eprintln!("termly: {e}");
-                    "Could not turn agent access off"
+                    tr(
+                        "Could not turn agent access off",
+                        "Agentlar ruxsatini oʻchirib boʻlmadi",
+                    )
                 }
             };
         }
-        "Unknown button."
+        tr("Unknown button.", "Nomaʼlum tugma.")
     }
 }
 
 fn approval_buttons(id: &str) -> Value {
     json!([[
-        { "text": "✅ Approve", "callback_data": format!("{APPROVE}{id}") },
-        { "text": "❌ Deny", "callback_data": format!("{DENY}{id}") },
+        { "text": tr("✅ Approve", "✅ Tasdiqlash"), "callback_data": format!("{APPROVE}{id}") },
+        { "text": tr("❌ Deny", "❌ Rad etish"), "callback_data": format!("{DENY}{id}") },
     ]])
 }
 
@@ -886,25 +1002,40 @@ fn now_ms() -> u64 {
 }
 
 fn help_text() -> String {
-    let mut text = String::from(
+    let mut text = String::from(tr(
         "<b>Termly bot</b>\n\nApproval requests arrive here with Approve and Deny buttons; once a command ends, its message shows the result.\n",
-    );
-    for (name, what) in COMMANDS {
+        "<b>Termly bot</b>\n\nTasdiqlash soʻrovlari shu yerga Tasdiqlash va Rad etish tugmalari bilan keladi; buyruq tugagach, xabarida natijasi koʻrinadi.\n",
+    ));
+    for (name, en, uz) in COMMANDS {
+        let what = tr(en, uz);
         text.push_str(&format!("\n/{name} · {what}"));
     }
-    text.push_str("\n\n<i>/history 20</i> shows more; <i>/notify all</i> sets the mode directly.");
+    text.push_str(tr(
+        "\n\n<i>/history 20</i> shows more; <i>/notify all</i> sets the mode directly.",
+        "\n\n<i>/history 20</i> koʻproq koʻrsatadi; <i>/notify all</i> rejimni darhol oʻrnatadi.",
+    ));
     text
 }
 
 fn notify_text(mode: Notify) -> String {
     let now = match mode {
-        Notify::Off => "Off: only approval requests come here.",
-        Notify::Failures => {
-            "Failures: you also hear about commands that ran without asking and failed, were denied or exited non-zero."
-        }
-        Notify::All => "All: you also hear about every command that ran without asking.",
+        Notify::Off => tr(
+            "Off: only approval requests come here.",
+            "Oʻchiq: bu yerga faqat tasdiqlash soʻrovlari keladi.",
+        ),
+        Notify::Failures => tr(
+            "Failures: you also hear about commands that ran without asking and failed, were denied or exited non-zero.",
+            "Xatolar: soʻramasdan bajarilib, xato bergan, rad etilgan yoki noldan farqli kod bilan tugagan buyruqlar haqida ham xabar keladi.",
+        ),
+        Notify::All => tr(
+            "All: you also hear about every command that ran without asking.",
+            "Hammasi: soʻramasdan bajarilgan har bir buyruq haqida ham xabar keladi.",
+        ),
     };
-    format!("🔔 <b>Notifications</b>\n{now}")
+    trf!(
+        "🔔 <b>Notifications</b>\n{now}",
+        "🔔 <b>Bildirishnomalar</b>\n{now}"
+    )
 }
 
 fn notify_buttons(current: Notify) -> Value {
@@ -913,36 +1044,49 @@ fn notify_buttons(current: Notify) -> Value {
         json!({ "text": format!("{mark}{label}"), "callback_data": format!("{MODE}{}", mode.key()) })
     };
     json!([[
-        button(Notify::Off, "Off"),
-        button(Notify::Failures, "Failures"),
-        button(Notify::All, "All"),
+        button(Notify::Off, tr("Off", "Oʻchiq")),
+        button(Notify::Failures, tr("Failures", "Xatolar")),
+        button(Notify::All, tr("All", "Hammasi")),
     ]])
 }
 
 async fn status_text(app: &AppHandle, telegram_on: bool) -> String {
     let overview = crate::mcp::overview(app).await;
     let access = match (overview.enabled, overview.running) {
-        (true, true) => "🟢 on",
-        (true, false) => "🟠 on, but not listening",
-        (false, _) => "⚪ off",
+        (true, true) => tr("🟢 on", "🟢 yoqiq"),
+        (true, false) => tr(
+            "🟠 on, but not listening",
+            "🟠 yoqiq, lekin ulanish qabul qilmayapti",
+        ),
+        (false, _) => tr("⚪ off", "⚪ oʻchiq"),
     };
-    let mut text = format!("<b>Termly</b>\n<b>Agent access:</b> {access}");
+    let mut text = trf!(
+        "<b>Termly</b>\n<b>Agent access:</b> {access}",
+        "<b>Termly</b>\n<b>Agentlar ruxsati:</b> {access}"
+    );
     if let Some(error) = &overview.error {
         text.push_str(&format!("\n⚠️ {}", escape(error)));
     }
     text.push_str(if telegram_on {
-        "\n<b>Approvals in Telegram:</b> 🔔 on (/off to stop)"
+        tr(
+            "\n<b>Approvals in Telegram:</b> 🔔 on (/off to stop)",
+            "\n<b>Telegramʼda tasdiqlash:</b> 🔔 yoqiq (/off toʻxtatadi)",
+        )
     } else {
-        "\n<b>Approvals in Telegram:</b> 🔕 off (/on to resume)"
+        tr(
+            "\n<b>Approvals in Telegram:</b> 🔕 off (/on to resume)",
+            "\n<b>Telegramʼda tasdiqlash:</b> 🔕 oʻchiq (/on yoqadi)",
+        )
     });
-    text.push_str(&format!(
+    text.push_str(&trf!(
         "\n<b>Waiting approvals:</b> {}\n<b>Hosts:</b> {}",
+        "\n<b>Kutayotgan soʻrovlar:</b> {}\n<b>Hostlar:</b> {}",
         overview.waiting,
         app.state::<AppState>().hosts.list().len()
     ));
-    text.push_str("\n\n<b>Agents</b>");
+    text.push_str(tr("\n\n<b>Agents</b>", "\n\n<b>Agentlar</b>"));
     if overview.agents.is_empty() {
-        text.push_str("\nNone yet.");
+        text.push_str(tr("\nNone yet.", "\nHali yoʻq."));
     }
     for (name, enabled) in &overview.agents {
         let mark = if *enabled { "🟢" } else { "⚪" };
@@ -954,22 +1098,33 @@ async fn status_text(app: &AppHandle, telegram_on: bool) -> String {
 fn hosts_text(app: &AppHandle) -> String {
     let mut hosts = app.state::<AppState>().hosts.list();
     if hosts.is_empty() {
-        return "No hosts yet. Add servers in Termly.".into();
+        return tr(
+            "No hosts yet. Add servers in Termly.",
+            "Hali host yoʻq. Serverlarni Termlyʼda qoʻshing.",
+        )
+        .into();
     }
     hosts.sort_by_key(|h| h.alias.to_lowercase());
-    let mut text = String::from("<b>🖥 Hosts</b>\n");
+    let mut text = String::from(tr("<b>🖥 Hosts</b>\n", "<b>🖥 Hostlar</b>\n"));
     for host in hosts.iter().take(50) {
         let access = match host.permission {
-            PermissionLevel::ReadOnly => "👁 read-only",
-            PermissionLevel::Ask => "✋ ask",
-            PermissionLevel::Auto => "⚡ auto",
+            PermissionLevel::ReadOnly => tr("👁 read-only", "👁 faqat oʻqish"),
+            PermissionLevel::Ask => tr("✋ ask", "✋ soʻrash"),
+            PermissionLevel::Auto => tr("⚡ auto", "⚡ avto"),
         };
         text.push_str(&format!("\n{access} · <b>{}</b>", escape(&host.alias)));
     }
     if hosts.len() > 50 {
-        text.push_str(&format!("\n… and {} more", hosts.len() - 50));
+        text.push_str(&trf!(
+            "\n… and {} more",
+            "\n… va yana {} ta",
+            hosts.len() - 50
+        ));
     }
-    text.push_str("\n\n<i>ask</i>: every change needs you. <i>auto</i>: only risky ones do.");
+    text.push_str(tr(
+        "\n\n<i>ask</i>: every change needs you. <i>auto</i>: only risky ones do.",
+        "\n\n<i>soʻrash</i>: har bir oʻzgarish sizni kutadi. <i>avto</i>: faqat xavflilari.",
+    ));
     text
 }
 
@@ -998,16 +1153,7 @@ async fn poll(app: AppHandle) {
     let telegram = app.state::<Telegram>();
     let mut offset = 0_i64;
     let mut backoff = Duration::from_secs(1);
-    if let Some(token) = telegram.token() {
-        let commands: Vec<Value> = COMMANDS
-            .iter()
-            .map(|(command, description)| json!({ "command": command, "description": description }))
-            .collect();
-        let body = json!({ "commands": commands, "scope": { "type": "all_private_chats" } });
-        if let Err(e) = telegram.call::<Value>(&token, "setMyCommands", body).await {
-            eprintln!("termly: could not set the bot's commands: {e}");
-        }
-    }
+    telegram.set_commands().await;
     while let Some(token) = telegram.token() {
         let body = json!({
             "offset": offset,
@@ -1037,6 +1183,17 @@ async fn poll(app: AppHandle) {
             }
         }
     }
+}
+
+/// Puts the bot's command menu into the new language.
+pub fn language_changed(app: &AppHandle) {
+    if app.try_state::<Telegram>().is_none() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        app.state::<Telegram>().set_commands().await;
+    });
 }
 
 fn start_polling(app: &AppHandle) {
@@ -1131,7 +1288,7 @@ pub async fn telegram_test(state: State<'_, Telegram>) -> Result<(), String> {
     state
         .send(
             chat_id,
-            "👋 Test from Termly. Approval requests will arrive here. Send /help to see what else the bot does.",
+            tr("👋 Test from Termly. Approval requests will arrive here. Send /help to see what else the bot does.", "👋 Termlyʼdan sinov xabari. Tasdiqlash soʻrovlari shu yerga keladi. Bot yana nimalar qilishini koʻrish uchun /help yuboring."),
             None,
         )
         .await

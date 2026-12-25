@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
+use termly_core::Forward;
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
-use termly_core::{Forward, SecretKind, SudoMode, secret_key};
 use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
 use termly_mcp::policy::MAX_RULES;
@@ -93,32 +93,6 @@ fn scrub(out: &mut ExecOutput, secret: &str) {
 }
 
 impl AppBackend {
-    /// The password `sudo` gets for this host's root commands.
-    fn sudo_password(&self, host_id: &str) -> Result<String, String> {
-        let state = self.app.state::<AppState>();
-        let host = state.hosts.get(host_id).ok_or("the host was removed")?;
-        let kind = match host.sudo {
-            SudoMode::NoPassword => return Err("no sudo password is set for this host".into()),
-            SudoMode::LoginPassword => SecretKind::Password,
-            SudoMode::Password => SecretKind::SudoPassword,
-        };
-        let key = secret_key(host_id, kind);
-        let missing = "no sudo password is saved for this host; ask the user to set it in the host's settings in Termly";
-        if !state.secrets.has(&key) {
-            return Err(missing.into());
-        }
-        state.unlock.ensure(&crate::i18n::trf!(
-            "use the sudo password for {}",
-            "{} uchun sudo parolini ishlatish",
-            host.alias
-        ))?;
-        let password = state.secrets.get(&key).ok_or(missing)?;
-        if password.contains(['\n', '\r']) {
-            return Err("the saved sudo password contains a line break".into());
-        }
-        Ok(password)
-    }
-
     async fn connection(&self, host_id: &str) -> Result<Arc<Connection>, String> {
         {
             let mut pool = lock(&self.pool);
@@ -269,7 +243,11 @@ impl Backend for AppBackend {
     ) -> Result<ExecOutput, String> {
         // `tools::root_command` reads the password from the first line.
         let password = if sudo_password {
-            Some(self.sudo_password(host_id)?)
+            let state = self.app.state::<AppState>();
+            Some(
+                crate::hosts::sudo_password(&state, host_id)?
+                    .ok_or("no sudo password is set for this host")?,
+            )
         } else {
             None
         };
@@ -343,6 +321,7 @@ impl Backend for AppBackend {
             local_port: spec.local_port,
             target: Some(spec.target),
         };
+        let expires = tunnels::now_ms() + spec.minutes * 60_000;
         let alias = {
             let state = self.app.state::<AppState>();
             state
@@ -351,7 +330,7 @@ impl Backend for AppBackend {
                 .ok_or("the host was removed")?
                 .alias
         };
-        let agent = Some(caller.clone());
+        let agent = Some((caller.clone(), expires));
         tunnels::open(&self.app, host_id, forward, agent, (None, false))
             .await
             .map_err(|e| match e {
@@ -375,6 +354,7 @@ impl Backend for AppBackend {
                     spec: TunnelSpec {
                         local_port: t.forward.local_port,
                         target: t.forward.target?,
+                        minutes: tunnels::minutes_left(t.expires),
                     },
                     error: t.error,
                 })
@@ -545,6 +525,7 @@ impl McpState {
             loop {
                 tokio::time::sleep(Duration::from_secs(60)).await;
                 state.gateway.backend().prune();
+                tunnels::close_expired(&app);
             }
         });
     }

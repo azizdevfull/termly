@@ -9,6 +9,8 @@ export interface Tunnel extends Forward {
   hostId: string;
   /** Name of the AI agent that opened it; null for the user. */
   agent: string | null;
+  /** When Termly closes an agent's tunnel, in Unix ms; null for the user's. */
+  expires: number | null;
   /** Why the last client could not be served. */
   error: string | null;
 }

@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tooltip } from "@/components/ui/misc";
 import {
+  isDenied,
   readText,
   setDirty,
   useDirty,
@@ -57,6 +58,7 @@ import {
 import { languageOf } from "@/lib/editor-languages";
 import { closeSftp, holdSftp } from "@/lib/files";
 import type { EditorTab } from "@/lib/tabs";
+import { useHosts } from "@/lib/hosts";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 import { tr, trError } from "@/lib/i18n";
 
@@ -168,6 +170,8 @@ export function EditorView({
     crlf: false,
   });
   const running = useRef(false);
+  /** The user agreed to save this file as root; holds until the tab closes. */
+  const [asRoot, setAsRoot] = useState(false);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [wrap, setWrap] = useState(false);
@@ -177,6 +181,7 @@ export function EditorView({
   const dirty = useDirty((s) => s.ids.has(tab.id));
   const fontSize = useTerminalSettings((s) => s.fontSize);
   const local = tab.side === "local";
+  const login = useHosts((s) => s.hosts.find((h) => h.id === tab.hostId)?.user);
   const names = { name: tab.name, where: tab.title };
 
   useEffect(() => {
@@ -309,9 +314,24 @@ export function EditorView({
       const doc = view.state.doc;
       const plain = doc.toString();
       const mine = disk.current.crlf ? plain.replaceAll("\n", "\r\n") : plain;
-      const result = await run((id) =>
-        writeText(tab.side, id, tab.path, mine, base),
-      );
+      const write = (root: boolean) =>
+        run((id) => writeText(tab.side, id, tab.path, mine, base, root));
+      let result: SaveOutcome;
+      try {
+        result = await write(asRoot);
+      } catch (e) {
+        if (local || asRoot || login === "root" || !isDenied(e)) throw e;
+        const agreed = await confirmDestructive({
+          title: tr("Save {name} as root?", { name: tab.name }),
+          description: tr(
+            "Your login may not change this file. Termly can save it with sudo; its owner and permissions stay the same. Later saves in this tab use sudo too.",
+          ),
+          confirm: tr("Save as root"),
+        });
+        if (!agreed) return;
+        result = await write(true);
+        setAsRoot(true);
+      }
       if (result.status === "conflict") {
         setConflict({ ...result, mine });
         return;
@@ -392,7 +412,15 @@ export function EditorView({
         >
           {tab.path}
         </span>
-        {!tab.file.writable && (
+        {asRoot && (
+          <span
+            className="flex shrink-0 items-center gap-1 text-[11.5px] text-warning"
+            title={tr("Saves in this tab go through sudo")}
+          >
+            <Lock className="size-3" /> root
+          </span>
+        )}
+        {!tab.file.writable && !asRoot && (
           <span
             className="flex shrink-0 items-center gap-1 text-[11.5px] text-warning"
             title={tr(

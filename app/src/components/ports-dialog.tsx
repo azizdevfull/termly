@@ -218,6 +218,16 @@ function Row({
                 <Bot className="size-3" /> {tunnel.agent}
               </Badge>
             )}
+            {tunnel?.expires && (
+              <span className="shrink-0 text-[11.5px] font-normal text-muted-foreground">
+                {tr("closes at {time}", {
+                  time: new Date(tunnel.expires).toLocaleTimeString("en-GB", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                })}
+              </span>
+            )}
           </p>
           <p className="truncate font-mono text-[11.5px] text-muted-foreground">
             {address} → {targetAddress(forward)}

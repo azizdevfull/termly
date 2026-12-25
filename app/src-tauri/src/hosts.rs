@@ -269,6 +269,33 @@ pub struct TestInput {
     jump: Option<String>,
 }
 
+/// The password `sudo` gets on this host; `None` when it is set to work
+/// without one.
+pub fn sudo_password(state: &AppState, host_id: &str) -> CmdResult<Option<String>> {
+    let host = state.hosts.get(host_id).ok_or("the host was removed")?;
+    let kind = match host.sudo {
+        SudoMode::NoPassword => return Ok(None),
+        SudoMode::LoginPassword => SecretKind::Password,
+        SudoMode::Password => SecretKind::SudoPassword,
+    };
+    let key = secret_key(host_id, kind);
+    let missing =
+        "no sudo password is saved for this host; set it in the host's settings in Termly";
+    if !state.secrets.has(&key) {
+        return Err(missing.into());
+    }
+    state.unlock.ensure(&crate::i18n::trf!(
+        "use the sudo password for {}",
+        "{} uchun sudo parolini ishlatish",
+        host.alias
+    ))?;
+    let password = state.secrets.get(&key).ok_or(missing)?;
+    if password.contains(['\n', '\r']) {
+        return Err("the saved sudo password contains a line break".into());
+    }
+    Ok(Some(password))
+}
+
 /// Builds a connect request; typed secrets win over stored ones.
 /// Password and passphrase typed in the host dialog, used before stored ones.
 pub type Typed = (Option<String>, Option<String>);

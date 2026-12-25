@@ -154,7 +154,7 @@ function ApprovalBody({
             </p>
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
               {tr(
-                "What goes through it is not shown or asked about again. It stays open until the agent or you close it, in Port forwarding.",
+                "What goes through it is not shown or asked about again. Termly closes it after the time shown; the agent or you can close it earlier, in Port forwarding.",
               )}
             </p>
           </div>

@@ -9,6 +9,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use termly_core::Target;
+pub use termly_core::sudo::{quote, root_command};
 
 use crate::policy::{Risk, ToolKind, classify_command, classify_read, classify_write};
 
@@ -20,8 +21,13 @@ pub const MAX_WRITE_BYTES: usize = 512 * 1024;
 pub const MAX_UPLOAD_BYTES: u64 = 25 * 1024 * 1024;
 /// Largest file `upload_file` accepts inline as base64 (decoded size).
 pub const MAX_INLINE_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
+/// How long a tunnel stays open by default and at most, in minutes.
+const TUNNEL_MINUTES: u64 = 60;
+const MAX_TUNNEL_MINUTES: u64 = 480;
 /// Enough for the jump hosts on the way, too.
 const TUNNEL_TIMEOUT: Duration = Duration::from_secs(90);
+/// Less than `DEFAULT_TIMEOUT`, so what was found still arrives.
+const DU_SECONDS: u64 = 20;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// Lines `read_file` returns by default and at most.
 const READ_LINES: u64 = 500;
@@ -314,7 +320,8 @@ pub static TOOLS: &[ToolDef] = &[
         description: "Forwards a port on the user's computer through SSH to a TCP service the \
             server can reach, like `ssh -L`: e.g. a database that listens only on the server's \
             127.0.0.1. Then connect a local client to 127.0.0.1:<local_port>. Always needs the \
-            user's approval. The tunnel stays open until close_tunnel; close it when you are done.",
+            user's approval. Termly closes the tunnel after `minutes`; call close_tunnel when you \
+            are done earlier.",
         schema: || {
             json!({
                 "type": "object",
@@ -323,6 +330,7 @@ pub static TOOLS: &[ToolDef] = &[
                     "target_port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "Port of the service, e.g. 3306" },
                     "target_host": { "type": "string", "default": "127.0.0.1", "description": "Name or IP address of the service as the server sees it" },
                     "local_port": { "type": "integer", "minimum": 1024, "maximum": 65535, "description": "Port on the user's computer; a free one if omitted" },
+                    "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_TUNNEL_MINUTES, "default": TUNNEL_MINUTES, "description": "How long you need it; the user sees this" },
                     "reason": { "type": "string", "description": REASON_DOC }
                 },
                 "required": ["host", "target_port", "reason"],
@@ -407,6 +415,8 @@ pub struct Plan {
 pub struct TunnelSpec {
     pub local_port: u16,
     pub target: Target,
+    /// Minutes until Termly closes it.
+    pub minutes: u64,
 }
 
 impl std::fmt::Display for TunnelSpec {
@@ -478,11 +488,6 @@ impl<'a> Args<'a> {
     }
 }
 
-/// Single-quotes `s` for a POSIX shell.
-pub fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
 fn no_control(key: &str, s: &str) -> Result<(), String> {
     if s.chars().any(char::is_control) {
         return Err(format!("`{key}` must not contain control characters"));
@@ -526,25 +531,6 @@ fn reason(args: &Args<'_>) -> Result<Option<String>, String> {
     let r = args.str("reason")?;
     no_control("reason", r.replace('\n', " ").as_str())?;
     Ok(Some(r.chars().take(500).collect()))
-}
-
-/// Runs `command` as root through `sudo`. With `password`, stdin starts with
-/// the sudo password on its own line; it is read before anything else, so it
-/// never reaches the command, and checked once on its own, so a wrong password
-/// is not retried with the lines that follow. `-k` makes sudo read it even when
-/// an earlier call left credentials cached. Without a password only
-/// passwordless sudo works (`-n` fails instead of waiting for a prompt).
-pub fn root_command(command: &str, password: bool) -> String {
-    let q = quote(command);
-    if !password {
-        return format!("sudo -n -- sh -c {q}");
-    }
-    format!(
-        "IFS= read -r p || true; \
-         if sudo -n true 2>/dev/null; then exec sudo -n -- sh -c {q}; fi; \
-         printf '%s\\n' \"$p\" | sudo -k -S -p '' true || exit 1; \
-         {{ printf '%s\\n' \"$p\"; cat; }} | sudo -k -S -p '' -- sh -c {q}"
-    )
 }
 
 /// For a command that ran `sudo` itself and got stuck at the password prompt.
@@ -630,9 +616,9 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
             if let Some(path) = args.opt_str("path")? {
                 absolute_path("path", path)?;
                 cmd.push_str(&format!(
-                    "; echo; echo '== largest in {p}'; du -xh --max-depth=1 -- {q} 2>/dev/null | sort -rh | head -n 25",
+                    "; echo; echo '== largest in {p}'; sh -c {q}",
                     p = path.replace('\'', ""),
-                    q = quote(path)
+                    q = quote(&largest_command(path))
                 ));
             }
             read(cmd)
@@ -803,7 +789,12 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
                 p if p < 1024 => return Err("`local_port` must be 1024 or higher".into()),
                 p => p,
             };
-            let spec = TunnelSpec { local_port, target };
+            let minutes = args.int("minutes", TUNNEL_MINUTES, MAX_TUNNEL_MINUTES)?;
+            let spec = TunnelSpec {
+                local_port,
+                target,
+                minutes,
+            };
             Plan {
                 // Without the local port, so rules can name the target.
                 subject: format!("tunnel {}", spec.target),
@@ -811,7 +802,7 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
                 reason: reason(args)?,
                 always_ask: true,
                 tunnel: Some(spec.clone()),
-                ..read(spec.to_string())
+                ..read(format!("{spec} ({minutes} min)"))
             }
         }
         "restart_service" => {
@@ -842,6 +833,21 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
         other => return Err(format!("unknown tool `{other}`")),
     };
     Ok(plan)
+}
+
+/// Sizes of the entries in `path`. Walking a big directory is heavy on the
+/// disk, so it runs only when nothing else needs the CPU or the disk, and it
+/// ends by itself: `du` would go on after Termly stopped waiting for it.
+fn largest_command(path: &str) -> String {
+    let q = quote(path);
+    format!(
+        "set --; \
+         if command -v timeout >/dev/null 2>&1; then set -- timeout {DU_SECONDS}; fi; \
+         if command -v ionice >/dev/null 2>&1; then set -- \"$@\" ionice -t -c 3; fi; \
+         {{ \"$@\" nice -n 19 du -xh --max-depth=1 -- {q} 2>/dev/null; \
+         case $? in 124|143) echo 'stopped after {DU_SECONDS} s to spare the server; \
+         entries are missing, try a smaller directory' >&2;; esac; }} | sort -rh | head -n 25"
+    )
 }
 
 /// Expands `~/` with the user's home folder.
@@ -1042,6 +1048,26 @@ mod tests {
         assert_eq!(p.write, Some(("/srv/app/.env".into(), "A=1\n".into())));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn disk_usage_breaks_a_directory_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("it's big");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("f"), vec![b'x'; 300_000]).unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(largest_command(dir.path().to_str().unwrap()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        // `--max-depth` is GNU; elsewhere there is nothing to list.
+        if cfg!(target_os = "linux") {
+            assert!(text.contains("it's big"), "{text}");
+        }
+        assert!(out.stderr.is_empty());
+    }
+
     #[test]
     fn tunnels_are_checked_and_always_ask() {
         let a = args(json!({ "host": "h", "target_port": 3306, "reason": "r" }));
@@ -1050,13 +1076,14 @@ mod tests {
         assert_eq!(p.subject, "tunnel 127.0.0.1:3306");
         let spec = p.tunnel.unwrap();
         assert!(spec.local_port >= 1024);
-        assert_eq!(p.command, spec.to_string());
+        assert_eq!(p.command, format!("{spec} (60 min)"));
 
         for bad in [
             json!({ "host": "h", "reason": "r" }),
             json!({ "host": "h", "target_port": 3306 }),
             json!({ "host": "h", "target_port": 70000, "reason": "r" }),
             json!({ "host": "h", "target_port": 1, "local_port": 80, "reason": "r" }),
+            json!({ "host": "h", "target_port": 1, "minutes": 100_000, "reason": "r" }),
             json!({ "host": "h", "target_port": 1, "target_host": "a → b", "reason": "r" }),
         ] {
             let a = args(bad);

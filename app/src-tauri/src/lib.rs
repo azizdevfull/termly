@@ -94,6 +94,7 @@ pub fn run() {
             files::sftp_remove,
             files::sftp_read_text,
             files::sftp_write_text,
+            files::sftp_write_text_root,
             files::local_list,
             files::local_mkdir,
             files::local_rename,

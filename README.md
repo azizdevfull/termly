@@ -82,7 +82,8 @@ hold secrets and uploading files from this computer always ask.
 server can reach, so an agent can use, say, a database client that runs here.
 It always asks, even on `auto` hosts and whatever the rules say, because Termly
 cannot check what goes through the tunnel; read-only hosts refuse it. An agent
-sees and closes only its own tunnels. They close with **Stop all**, and when
+sees and closes only its own tunnels. They close when the time shown in the
+approval is up (1 hour unless the agent asks otherwise, 8 at most), with **Stop all**, and when
 the agent is turned off or removed.
 
 **Root.** When the login user is not root, agents pass `as_root` to
@@ -138,7 +139,8 @@ the server meanwhile, Termly shows the difference and asks instead of
 overwriting it. Where the server allows it, a save replaces the file in one
 step and keeps its owner and permissions, so a dropped connection cannot leave
 half a file. The editor opens UTF-8 text up to 2 MB and saves with your login's
-rights, without sudo.
+rights. If the login may not change the file, Termly offers to save it as root
+with the host's sudo setting.
 
 This is for you, not for agents: agents still move files only through
 `upload_file` and `write_file`, with their approvals.

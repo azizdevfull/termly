@@ -620,8 +620,14 @@ export const uz = {
   "Close a tunnel": "Tunnelni yopish",
   "Port on this computer → where it leads from the server":
     "Shu kompyuterdagi port → serverdan qayerga olib boradi",
-  "What goes through it is not shown or asked about again. It stays open until the agent or you close it, in Port forwarding.":
-    "Undan oʻtadigan maʼlumot koʻrsatilmaydi va qayta soʻralmaydi. Agent yoki siz Port yoʻnaltirish oynasida yopmaguningizcha ochiq turadi.",
+  "What goes through it is not shown or asked about again. Termly closes it after the time shown; the agent or you can close it earlier, in Port forwarding.":
+    "Uning ichidan nima oʻtishi koʻrsatilmaydi va qayta soʻralmaydi. Termly uni koʻrsatilgan vaqtdan keyin yopadi; agent yoki siz “Port yoʻnaltirish”da ertaroq yopishingiz mumkin.",
+  "closes at {time}": "{time} da yopiladi",
+  "Save {name} as root?": "{name} root sifatida saqlansinmi?",
+  "Your login may not change this file. Termly can save it with sudo; its owner and permissions stay the same. Later saves in this tab use sudo too.":
+    "Loginingiz bu faylni oʻzgartira olmaydi. Termly uni sudo bilan saqlashi mumkin; egasi va ruxsatlari oʻzgarmaydi. Shu tabdagi keyingi saqlashlar ham sudo bilan boʻladi.",
+  "Save as root": "Root sifatida saqlash",
+  "Saves in this tab go through sudo": "Shu tabda saqlash sudo orqali boʻladi",
 
   // Support
   "Support Termly": "Termlyʼni qoʻllab-quvvatlash",

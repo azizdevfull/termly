@@ -5,6 +5,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::time::Duration;
 
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::client::fs::File;
@@ -14,9 +15,12 @@ use sha1::{Digest, Sha1};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{Sftp, display_local, io_error, remote_parent, sftp_error};
+use crate::sudo::{quote, refusal, root_command};
 
 /// Largest file the editor opens or saves.
 pub const MAX_TEXT: usize = 2 * 1024 * 1024;
+
+const ROOT_SAVE_TIMEOUT: Duration = Duration::from_secs(60);
 
 const MODE_BITS: u32 = 0o7777;
 
@@ -133,7 +137,72 @@ fn likely_writable(file: &FileAttributes, me: Option<u32>) -> bool {
     }
 }
 
+/// Replaces `path` with stdin, as root. Everything is received first, so a
+/// dropped connection changes nothing, and the new file gets the owner, mode
+/// and SELinux label of the old one. Dot files next to it are not picked up by
+/// `include *` in configs, cron.d or sudoers.d.
+fn root_save_command(path: &str, bytes: usize) -> String {
+    let q = quote(path);
+    format!(
+        "set -e; f={q}; d=$(dirname -- \"$f\"); t=$(mktemp \"$d/.termly-XXXXXX\"); \
+         trap 'rm -f -- \"$t\"' EXIT; \
+         if [ -e \"$f\" ]; then cp -p -- \"$f\" \"$t\"; \
+         chcon --reference=\"$f\" -- \"$t\" 2>/dev/null || true; \
+         else chmod 644 \"$t\"; fi; \
+         cat > \"$t\"; \
+         if [ \"$(wc -c < \"$t\" | tr -d ' ')\" != {bytes} ]; then \
+         echo 'the text did not arrive completely' >&2; exit 1; fi; \
+         mv -f -- \"$t\" \"$f\" 2>/dev/null || cat \"$t\" > \"$f\""
+    )
+}
+
 impl Sftp {
+    /// Like `write_text`, but writes as root through sudo, for files the
+    /// login user may not change. `password` is for sudo.
+    pub async fn write_text_as_root(
+        &self,
+        path: &str,
+        text: &str,
+        base: Option<&str>,
+        password: Option<&str>,
+    ) -> Result<SaveOutcome, String> {
+        if text.len() > MAX_TEXT {
+            return Err(too_large());
+        }
+        let current = match self.session.open(path).await {
+            Ok(mut file) => {
+                let bytes = read_limited(&mut file).await?;
+                let _ = file.close().await;
+                Some(bytes)
+            }
+            Err(e) if is_status(&e, StatusCode::NoSuchFile) => None,
+            Err(e) => return Err(sftp_error(e)),
+        };
+        if let Some(outcome) = check(current, text, base)? {
+            return Ok(outcome);
+        }
+        let mut stdin = Vec::with_capacity(text.len() + 64);
+        if let Some(pw) = password {
+            stdin.extend_from_slice(pw.as_bytes());
+            stdin.push(b'\n');
+        }
+        stdin.extend_from_slice(text.as_bytes());
+        let command = root_command(&root_save_command(path, text.len()), password.is_some());
+        let run = self.conn.run(&command, Some(&stdin), 4096);
+        let out = tokio::time::timeout(ROOT_SAVE_TIMEOUT, run)
+            .await
+            .map_err(|_| "the server did not answer in time".to_owned())??;
+        if out.exit_status == Some(0) {
+            return Ok(SaveOutcome::Saved {
+                version: version(text.as_bytes()),
+            });
+        }
+        Err(match refusal(&out.stderr, password.is_some()) {
+            Some(why) => why.to_owned(),
+            None => format!("could not save as root: {}", out.stderr.trim()),
+        })
+    }
+
     /// Opens a text file for editing, following symlinks.
     pub async fn read_text(&self, path: &str) -> Result<TextFile, String> {
         let path = self.session.canonicalize(path).await.map_err(sftp_error)?;
@@ -381,6 +450,43 @@ mod tests {
         );
         local_write_text(&path, "mine", None).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+    }
+
+    /// The script itself, run by a real shell without sudo.
+    #[cfg(unix)]
+    #[test]
+    fn root_save_replaces_the_file_only_when_complete() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::{Command, Stdio};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("it's a.conf");
+        let save = |text: &str, bytes: usize| {
+            let mut sh = Command::new("sh")
+                .arg("-c")
+                .arg(root_save_command(path.to_str().unwrap(), bytes))
+                .stdin(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut stdin = sh.stdin.take().unwrap();
+            stdin.write_all(text.as_bytes()).unwrap();
+            drop(stdin);
+            sh.wait().unwrap().success()
+        };
+        let read = || std::fs::read_to_string(&path).unwrap();
+        let mode = || std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+
+        assert!(save("new\n", 4));
+        assert_eq!((read().as_str(), mode()), ("new\n", 0o644));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(save("longer text", 11));
+        assert_eq!((read().as_str(), mode()), ("longer text", 0o640));
+        // Cut off halfway: the old file stays, and nothing is left behind.
+        assert!(!save("half", 11));
+        assert_eq!(read(), "longer text");
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     }
 
     #[test]

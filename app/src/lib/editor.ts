@@ -38,10 +38,20 @@ export const writeText = (
   path: string,
   text: string,
   base: string | null,
+  /** Through sudo, with the host's sudo setting. Remote files only. */
+  asRoot = false,
 ): Promise<SaveOutcome> =>
   side === "local"
     ? invoke("local_write_text", { path, text, base })
-    : invoke("sftp_write_text", { id: sftpId, path, text, base });
+    : invoke(asRoot ? "sftp_write_text_root" : "sftp_write_text", {
+        id: sftpId,
+        path,
+        text,
+        base,
+      });
+
+/** The login may not write the file; root could. */
+export const isDenied = (e: unknown) => /^permission denied$/i.test(String(e));
 
 /** The editor's view, once loaded. */
 export const useEditorView = create<{

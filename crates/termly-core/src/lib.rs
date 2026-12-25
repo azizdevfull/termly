@@ -8,6 +8,7 @@ pub mod sftp;
 pub mod ssh;
 pub mod ssh_config;
 mod store;
+pub mod sudo;
 pub mod tunnel;
 
 pub use host::{

@@ -261,9 +261,23 @@ export const uzErrors: [en: string, uz: string][] = [
     "bu host uchun sudo paroli belgilanmagan",
   ],
   [
-    "no sudo password is saved for this host; ask the user to set it in the host's settings in Termly",
-    "bu host uchun sudo paroli saqlanmagan; uni host sozlamalarida kiriting",
+    "no sudo password is saved for this host; set it in the host's settings in Termly",
+    "bu host uchun sudo paroli saqlanmagan; uni Termlyʼda host sozlamalarida kiriting",
   ],
+  [
+    "sudo asks for a password on this server; set it in the host's settings in Termly",
+    "bu serverda sudo parol soʻraydi; uni Termlyʼda host sozlamalarida kiriting",
+  ],
+  [
+    "the server rejected the saved sudo password",
+    "server saqlangan sudo parolini qabul qilmadi",
+  ],
+  [
+    "your login may not use sudo for this on the server",
+    "loginingizga serverda buning uchun sudo ishlatishga ruxsat yoʻq",
+  ],
+  ["the server has no sudo", "serverda sudo yoʻq"],
+  ["could not save as root: {0}", "root sifatida saqlab boʻlmadi: {0}"],
   [
     "the saved sudo password contains a line break",
     "saqlangan sudo parolida yangi qator belgisi bor",

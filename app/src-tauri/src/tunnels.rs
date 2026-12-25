@@ -14,13 +14,15 @@ use termly_mcp::Caller;
 
 use crate::hosts::{AppState, Approval, connect_request};
 
+pub use termly_mcp::gateway::now_ms;
+
 const EVENT_CHANGED: &str = "tunnels://changed";
 
 struct Open {
     host_id: String,
     forward: Forward,
-    /// The agent that opened it; `None` for the user.
-    agent: Option<Caller>,
+    /// The agent that opened it and when it ends (Unix ms); `None` for the user.
+    agent: Option<(Caller, u64)>,
     tunnel: Tunnel,
 }
 
@@ -36,6 +38,8 @@ pub struct TunnelView {
     pub forward: Forward,
     /// Name of the agent that opened it.
     pub agent: Option<String>,
+    /// When Termly closes it, in Unix milliseconds.
+    pub expires: Option<u64>,
     pub error: Option<String>,
 }
 
@@ -70,10 +74,11 @@ impl Tunnels {
                 let view = TunnelView {
                     host_id: o.host_id.clone(),
                     forward: o.forward.clone(),
-                    agent: o.agent.as_ref().map(|a| a.name.clone()),
+                    agent: o.agent.as_ref().map(|(a, _)| a.name.clone()),
+                    expires: o.agent.as_ref().map(|(_, at)| *at),
                     error: o.tunnel.error(),
                 };
-                (view, o.agent.as_ref().map(|a| a.id.clone()))
+                (view, o.agent.as_ref().map(|(a, _)| a.id.clone()))
             })
             .collect()
     }
@@ -110,7 +115,7 @@ pub async fn open(
     app: &AppHandle,
     host_id: &str,
     forward: Forward,
-    agent: Option<Caller>,
+    agent: Option<(Caller, u64)>,
     approval: Approval,
 ) -> Result<(), OpenError> {
     let tunnels = app.state::<Tunnels>();
@@ -185,15 +190,29 @@ pub fn close_agents(app: &AppHandle, agent_id: Option<&str>) {
     close_where(app, |_, o| {
         o.agent
             .as_ref()
-            .is_some_and(|a| agent_id.is_none_or(|id| a.id == id))
+            .is_some_and(|(a, _)| agent_id.is_none_or(|id| a.id == id))
     });
 }
 
 /// Closes one tunnel, only if this agent opened it.
 pub fn close_own(app: &AppHandle, agent_id: &str, id: &str) -> bool {
     close_where(app, |key, o| {
-        key == id && o.agent.as_ref().is_some_and(|a| a.id == agent_id)
+        key == id && o.agent.as_ref().is_some_and(|(a, _)| a.id == agent_id)
     })
+}
+
+/// Closes agents' tunnels whose time is up. Goes by the clock, so time the
+/// computer spent asleep counts too.
+pub fn close_expired(app: &AppHandle) {
+    let now = now_ms();
+    close_where(app, |_, o| {
+        o.agent.as_ref().is_some_and(|(_, at)| *at <= now)
+    });
+}
+
+/// Whole minutes until `expires`, rounded up.
+pub fn minutes_left(expires: Option<u64>) -> u64 {
+    expires.map_or(0, |at| at.saturating_sub(now_ms()).div_ceil(60_000))
 }
 
 pub fn of_agent(app: &AppHandle, agent_id: &str) -> Vec<TunnelView> {

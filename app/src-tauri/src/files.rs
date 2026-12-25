@@ -16,16 +16,21 @@ use tauri::{AppHandle, Manager, State};
 use termly_core::sftp::{self, CANCELLED, Listing, Progress, SaveOutcome, Sftp, TextFile};
 use termly_core::ssh::{self, TestOutcome};
 
-use crate::hosts::{AppState, connect_request};
+use crate::hosts::{AppState, connect_request, sudo_password};
 
 type CmdResult<T> = Result<T, String>;
 
 /// Shortest gap between two progress events of one transfer.
 const PROGRESS_EVERY: Duration = Duration::from_millis(120);
 
+struct Session {
+    host_id: String,
+    sftp: Arc<Sftp>,
+}
+
 #[derive(Default)]
 pub struct Files {
-    sessions: Mutex<HashMap<String, Arc<Sftp>>>,
+    sessions: Mutex<HashMap<String, Session>>,
     transfers: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -37,11 +42,11 @@ impl Files {
     fn get(&self, id: &str) -> CmdResult<Arc<Sftp>> {
         let mut sessions = lock(&self.sessions);
         match sessions.get(id) {
-            Some(s) if s.is_closed() => {
+            Some(s) if s.sftp.is_closed() => {
                 sessions.remove(id);
                 Err("The connection was lost. Reconnect to go on.".into())
             }
-            Some(s) => Ok(s.clone()),
+            Some(s) => Ok(s.sftp.clone()),
             None => Err("The connection was closed. Reconnect to go on.".into()),
         }
     }
@@ -90,15 +95,21 @@ pub async fn sftp_open(
     let sftp = Sftp::open(conn).await.map_err(fail)?;
     let home = sftp.home().await.unwrap_or_else(|_| "/".into());
     let sftp_id = termly_core::new_host_id();
-    lock(&files.sessions).insert(sftp_id.clone(), Arc::new(sftp));
+    lock(&files.sessions).insert(
+        sftp_id.clone(),
+        Session {
+            host_id: host.id,
+            sftp: Arc::new(sftp),
+        },
+    );
     Ok(Opened { sftp_id, home })
 }
 
 #[tauri::command]
 pub async fn sftp_close(files: State<'_, Files>, id: String) -> CmdResult<()> {
-    let sftp = lock(&files.sessions).remove(&id);
-    if let Some(sftp) = sftp {
-        sftp.close().await;
+    let session = lock(&files.sessions).remove(&id);
+    if let Some(session) = session {
+        session.sftp.close().await;
     }
     Ok(())
 }
@@ -161,6 +172,25 @@ pub async fn sftp_write_text(
     files
         .get(&id)?
         .write_text(&path, &text, base.as_deref())
+        .await
+}
+
+/// Like `sftp_write_text`, as root with the host's sudo setting. The UI asks
+/// the user before the first such save of a file.
+#[tauri::command]
+pub async fn sftp_write_text_root(
+    state: State<'_, AppState>,
+    files: State<'_, Files>,
+    id: String,
+    path: String,
+    text: String,
+    base: Option<String>,
+) -> CmdResult<SaveOutcome> {
+    let sftp = files.get(&id)?;
+    let host_id = lock(&files.sessions).get(&id).map(|s| s.host_id.clone());
+    let host_id = host_id.ok_or("The connection was closed. Reconnect to go on.")?;
+    let password = sudo_password(&state, &host_id)?;
+    sftp.write_text_as_root(&path, &text, base.as_deref(), password.as_deref())
         .await
 }
 

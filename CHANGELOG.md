@@ -8,6 +8,13 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.15.0 — 2026-12-25
+
+### New
+
+- **Termly in Uzbek.** Choose English or Oʻzbekcha in Settings. It covers the app, error messages, the tray, notifications and the Telegram bot, and follows the system language on the first start. [try:settings]
+- **Support Termly.** The heart button in the title bar shows who makes Termly, with links to star it on GitHub, report a problem or send an idea. [try:support]
+
 ## 0.14.0 — 2026-12-25
 
 ### New

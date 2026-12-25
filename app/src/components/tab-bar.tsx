@@ -61,9 +61,9 @@ export function TabBar() {
               <Icon
                 className={cn(
                   "size-3.5 shrink-0",
-                  t.kind === "terminal" && "text-emerald-500",
+                  t.kind === "terminal" && "text-success",
                   t.kind === "whats-new" && "text-primary",
-                  t.kind === "files" && "text-amber-500",
+                  t.kind === "files" && "text-warning",
                 )}
               />
               <span

@@ -18,8 +18,7 @@ import {
 } from "@/lib/sessions";
 import { useTabs } from "@/lib/tabs";
 import { useTerminalSettings } from "@/lib/terminal-settings";
-import { resolveScheme } from "@/lib/terminal-themes";
-import type { Theme } from "@/lib/theme";
+import { useScheme } from "@/lib/theme";
 import { tr } from "@/lib/i18n";
 
 type Phase =
@@ -43,7 +42,6 @@ export function TerminalView({
   title,
   visible,
   focused,
-  theme,
 }: {
   tabId: string;
   paneId: string;
@@ -53,7 +51,6 @@ export function TerminalView({
   visible: boolean;
   /** It is the tab's focused pane. */
   focused: boolean;
-  theme: Theme;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -66,7 +63,7 @@ export function TerminalView({
   /** Consecutive automatic retries since the connection dropped. */
   const retryRef = useRef(0);
   const settings = useTerminalSettings();
-  const colors = resolveScheme(settings.scheme, theme).colors;
+  const colors = useScheme().colors;
   const initial = useRef({ colors, settings });
   const [phase, setPhase] = useState<Phase>({ state: "connecting" });
   const [attempt, setAttempt] = useState(0);

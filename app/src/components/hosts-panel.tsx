@@ -315,9 +315,9 @@ function FolderNode({
               )}
             />
             {open ? (
-              <FolderOpen className="size-4 text-amber-500" />
+              <FolderOpen className="size-4 text-warning" />
             ) : (
-              <Folder className="size-4 text-amber-500" />
+              <Folder className="size-4 text-warning" />
             )}
             <span className="truncate font-semibold">{name}</span>
             <span className="text-[11px] text-muted-foreground tabular-nums">

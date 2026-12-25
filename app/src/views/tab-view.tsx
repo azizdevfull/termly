@@ -3,7 +3,6 @@ import { Radio, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/misc";
 import { useTabs, type SplitDir, type TerminalTab } from "@/lib/tabs";
-import type { Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { TerminalView } from "@/views/terminal";
 import { tr, trRich } from "@/lib/i18n";
@@ -38,11 +37,9 @@ function grid(n: number, dir: SplitDir): CSSProperties {
 export function TabView({
   tab,
   visible,
-  theme,
 }: {
   tab: TerminalTab;
   visible: boolean;
-  theme: Theme;
 }) {
   const multi = tab.panes.length > 1;
   return (
@@ -112,7 +109,6 @@ export function TabView({
                   title={p.title}
                   visible={visible}
                   focused={focused}
-                  theme={theme}
                 />
               </div>
             </div>

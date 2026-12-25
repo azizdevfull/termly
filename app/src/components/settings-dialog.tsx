@@ -20,14 +20,8 @@ import {
   useTerminalSettings,
   type CursorStyle,
 } from "@/lib/terminal-settings";
-import {
-  SCHEMES,
-  resolveScheme,
-  type Scheme,
-  type SchemeChoice,
-  type SchemeId,
-} from "@/lib/terminal-themes";
-import type { Theme } from "@/lib/theme";
+import { SCHEMES, type Scheme, type SchemeId } from "@/lib/terminal-themes";
+import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import {
   LANGUAGES,
@@ -44,15 +38,14 @@ export const useSettingsDialog = create<{ open: boolean }>(() => ({
 
 export const openSettings = () => useSettingsDialog.setState({ open: true });
 
-const CHOICES: SchemeChoice[] = [
-  "auto",
-  ...(Object.keys(SCHEMES) as SchemeId[]),
-];
+const CHOICES = Object.keys(SCHEMES) as SchemeId[];
 
-export function SettingsDialog({ theme }: { theme: Theme }) {
+export function SettingsDialog() {
   const open = useSettingsDialog((s) => s.open);
   const lang = useLang((s) => s.lang);
   const settings = useTerminalSettings();
+  const current = useTheme((s) => s.schemes[s.theme]);
+  const setScheme = useTheme((s) => s.setScheme);
   const app = useAppSettings();
   const loadApp = useAppSettings((s) => s.load);
 
@@ -69,9 +62,7 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
         <DialogHeader>
           <DialogTitle>{tr("Settings")}</DialogTitle>
           <DialogDescription>
-            {tr(
-              "Terminal appearance and app behaviour. Changes apply right away.",
-            )}
+            {tr("Appearance and app behaviour. Changes apply right away.")}
           </DialogDescription>
         </DialogHeader>
 
@@ -91,14 +82,19 @@ export function SettingsDialog({ theme }: { theme: Theme }) {
 
           <section className="space-y-2">
             <Label>{tr("Color scheme")}</Label>
+            <p className="text-[11.5px] text-muted-foreground">
+              {tr(
+                "Colors the whole app. The sun / moon button switches between the light and the dark scheme you picked last.",
+              )}
+            </p>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {CHOICES.map((id) => (
                 <SchemeCard
                   key={id}
-                  scheme={resolveScheme(id, theme)}
-                  name={id === "auto" ? tr("Match app") : SCHEMES[id].name}
-                  selected={settings.scheme === id}
-                  onSelect={() => settings.set({ scheme: id })}
+                  scheme={SCHEMES[id]}
+                  name={SCHEMES[id].name}
+                  selected={current === id}
+                  onSelect={() => setScheme(id)}
                 />
               ))}
             </div>

@@ -122,9 +122,9 @@ function EntryIcon({ entry }: { entry: Entry }) {
   const cls = "size-4 shrink-0";
   if (entry.kind === "dir")
     return entry.link ? (
-      <FolderSymlink className={cn(cls, "text-amber-500")} />
+      <FolderSymlink className={cn(cls, "text-warning")} />
     ) : (
-      <Folder className={cn(cls, "text-amber-500")} />
+      <Folder className={cn(cls, "text-warning")} />
     );
   return entry.link ? (
     <FileSymlink className={cn(cls, "text-muted-foreground")} />
@@ -424,7 +424,7 @@ function FilePane({
         {side === "local" ? (
           <Laptop className="size-3.5 shrink-0 text-muted-foreground" />
         ) : (
-          <Server className="size-3.5 shrink-0 text-emerald-500" />
+          <Server className="size-3.5 shrink-0 text-success" />
         )}
         <span className="truncate text-[12px] font-semibold">{title}</span>
         <span className="ml-auto flex shrink-0 items-center">

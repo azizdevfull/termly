@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { Toaster, toast } from "sonner";
 import { ActivityPanel } from "@/components/activity-panel";
@@ -32,6 +32,24 @@ import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 import { WhatsNew } from "@/views/whats-new";
 import { syncLang, tr, trError, useLang } from "@/lib/i18n";
+
+/** The toasts' own color variables, from the color scheme in use. */
+const TOAST_COLORS = Object.fromEntries(
+  [
+    ["normal", "foreground"],
+    ["info", "primary"],
+    ["success", "success"],
+    ["warning", "warning"],
+    ["error", "destructive"],
+  ].flatMap(([kind, color]) => [
+    [`--${kind}-bg`, `color-mix(in srgb, var(--${color}) 8%, var(--popover))`],
+    [
+      `--${kind}-border`,
+      `color-mix(in srgb, var(--${color}) 30%, var(--popover))`,
+    ],
+    [`--${kind}-text`, `var(--${color})`],
+  ]),
+) as CSSProperties;
 
 export function App() {
   // Re-renders everything when the language changes.
@@ -120,11 +138,7 @@ export function App() {
                         <EditorView tab={t} visible={t.id === active} />
                       )
                     ) : (
-                      <TabView
-                        tab={t}
-                        visible={t.id === active}
-                        theme={theme}
-                      />
+                      <TabView tab={t} visible={t.id === active} />
                     )}
                   </div>
                 ))}
@@ -154,7 +168,7 @@ export function App() {
       <CommandPalette onToggleTheme={toggle} />
       <ConfirmDialog />
       <AskDialog />
-      <SettingsDialog theme={theme} />
+      <SettingsDialog />
       <SnippetsDialog />
       <PortsDialog />
       <SupportDialog />
@@ -164,6 +178,7 @@ export function App() {
         richColors
         closeButton
         toastOptions={{ className: "font-sans" }}
+        style={TOAST_COLORS}
       />
     </TooltipProvider>
   );

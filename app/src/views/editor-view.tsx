@@ -107,17 +107,17 @@ const look = CodeMirror.theme({
     border: "none",
   },
   ".cm-activeLine, .cm-activeLineGutter": {
-    backgroundColor: "color-mix(in oklch, var(--accent) 45%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--accent) 45%, transparent)",
   },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
     {
-      backgroundColor: "color-mix(in oklch, var(--primary) 32%, transparent)",
+      backgroundColor: "color-mix(in oklab, var(--primary) 32%, transparent)",
     },
   ".cm-searchMatch, .cm-selectionMatch": {
-    backgroundColor: "color-mix(in oklch, var(--warning) 28%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--warning) 28%, transparent)",
   },
   ".cm-searchMatch-selected": {
-    backgroundColor: "color-mix(in oklch, var(--warning) 60%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--warning) 60%, transparent)",
   },
   ".cm-panels": {
     backgroundColor: "var(--sidebar)",

@@ -279,10 +279,3 @@ export const SCHEMES = {
 } satisfies Record<string, Scheme>;
 
 export type SchemeId = keyof typeof SCHEMES;
-/** `auto` follows the app theme with the Termly pair. */
-export type SchemeChoice = SchemeId | "auto";
-
-export function resolveScheme(choice: SchemeChoice, app: Theme): Scheme {
-  if (choice === "auto") return SCHEMES[`termly-${app}`];
-  return SCHEMES[choice];
-}

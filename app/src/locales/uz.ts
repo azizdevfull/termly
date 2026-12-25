@@ -158,10 +158,11 @@ export const uz = {
   "Restart container": "Konteynerni qayta ishga tushirish",
 
   // Settings
-  "Terminal appearance and app behaviour. Changes apply right away.":
-    "Terminal koʻrinishi va ilova ishlashi. Oʻzgarishlar darhol kuchga kiradi.",
+  "Appearance and app behaviour. Changes apply right away.":
+    "Koʻrinish va ilova ishlashi. Oʻzgarishlar darhol kuchga kiradi.",
   "Color scheme": "Ranglar sxemasi",
-  "Match app": "Ilovaga mos",
+  "Colors the whole app. The sun / moon button switches between the light and the dark scheme you picked last.":
+    "Butun ilovani boʻyaydi. Quyosh / oy tugmasi siz oxirgi tanlagan yorugʻ va qorongʻi sxema orasida almashtiradi.",
   "Font size": "Shrift oʻlchami",
   Smaller: "Kichikroq",
   Larger: "Kattaroq",

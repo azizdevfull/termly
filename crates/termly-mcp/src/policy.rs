@@ -223,10 +223,15 @@ pub struct UserRule {
     /// Command or path; `*` matches any text.
     pub pattern: String,
     pub action: RuleAction,
+    /// Made by "Always allow" in an approval: only this exact command, where
+    /// `*` is an ordinary character, and never one flagged as risky.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact: bool,
 }
 
 pub const MAX_RULES: usize = 200;
 const MAX_PATTERN: usize = 300;
+const MAX_EXACT: usize = 4000;
 /// Characters that chain or redirect commands. Allow rules never match them.
 const SHELL_META: &[char] = &[';', '&', '|', '`', '$', '(', ')', '<', '>', '\n', '\r'];
 
@@ -237,10 +242,11 @@ impl UserRule {
         if p.is_empty() {
             return Err("a rule needs a command or path pattern".into());
         }
-        if p.chars().count() > MAX_PATTERN {
-            return Err(format!("a pattern can be at most {MAX_PATTERN} characters"));
+        let max = if self.exact { MAX_EXACT } else { MAX_PATTERN };
+        if p.chars().count() > max {
+            return Err(format!("a pattern can be at most {max} characters"));
         }
-        if self.action == RuleAction::Allow {
+        if self.action == RuleAction::Allow && !self.exact {
             if p.contains(SHELL_META) {
                 return Err(format!(
                     "allow rules cannot contain ; & | ` $ ( ) < or > (pattern `{p}`)"
@@ -262,6 +268,10 @@ impl UserRule {
     }
 
     fn matches(&self, subject: &str) -> bool {
+        if self.exact {
+            // Not squashed: a line break or quoted spaces can change the meaning.
+            return self.pattern.trim() == subject.trim();
+        }
         let pattern = squash(&self.pattern);
         let subject = squash(subject);
         if self.action == RuleAction::Allow {
@@ -349,6 +359,7 @@ pub fn decide_with_rule(
         RuleAction::Ask if read_only_change => base,
         RuleAction::Ask => Decision::Ask,
         RuleAction::Allow if read_only_change => base,
+        RuleAction::Allow if rule.exact && *risk != Risk::Normal => base,
         RuleAction::Allow => Decision::Allow,
     }
 }
@@ -550,7 +561,35 @@ mod tests {
             scope,
             pattern: pattern.into(),
             action,
+            exact: false,
         }
+    }
+
+    #[test]
+    fn exact_rules_match_one_command_and_never_a_risky_one() {
+        let exact = |p: &str| UserRule {
+            exact: true,
+            ..rule(RuleScope::All, p, RuleAction::Allow)
+        };
+        let r = exact("ls *.log | head");
+        assert!(r.validate().is_ok());
+        assert!(r.matches(" ls *.log | head\n"));
+        assert!(!r.matches("ls x.log | head"));
+        assert!(!r.matches("ls  *.log | head"));
+        assert!(!exact("echo a b").matches("echo a\nb"));
+        let m = ToolKind::Mutating;
+        let ask = PermissionLevel::Ask;
+        assert_eq!(
+            decide_with_rule(m, ask, &Risk::Normal, Some(&r)),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_with_rule(m, ask, &Risk::Dangerous("x".into()), Some(&r)),
+            Decision::Ask
+        );
+        // Rules saved by earlier versions have no `exact`.
+        let old = r#"{"id":"1","scope":{"kind":"all"},"pattern":"ls","action":"allow"}"#;
+        assert!(!serde_json::from_str::<UserRule>(old).unwrap().exact);
     }
 
     #[test]

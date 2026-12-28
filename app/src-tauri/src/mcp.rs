@@ -8,17 +8,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State, UserAttentionType};
 use termly_core::Forward;
 use termly_core::ssh::{self, Connection, ExecOutput, TestOutcome};
 use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
-use termly_mcp::policy::MAX_RULES;
+use termly_mcp::policy::{MAX_RULES, RuleAction, RuleScope};
 use termly_mcp::{
-    Activity, AgentToken, Approval, ApprovalRequest, Backend, Caller, Gateway, HostInfo, McpConfig,
-    OpenTunnel, Status, TunnelSpec, UserRule,
+    Activity, AgentToken, Approval, ApprovalRequest, Backend, Caller, Gateway, Grant, HostInfo,
+    McpConfig, OpenTunnel, Status, TunnelSpec, Undo, UndoPreview, UserRule,
 };
 use tokio::sync::oneshot;
 
@@ -34,8 +34,17 @@ pub const EVENT_APPROVAL: &str = "mcp://approval";
 pub const EVENT_APPROVAL_CLOSED: &str = "mcp://approval-closed";
 pub const EVENT_STATUS: &str = "mcp://status";
 
-/// Approval id → (agent id, where the answer goes).
-type Pending = Arc<Mutex<HashMap<String, (String, oneshot::Sender<Approval>)>>>;
+/// An approval the user has not answered yet.
+struct Waiting {
+    agent_id: String,
+    host_id: String,
+    command: String,
+    rememberable: bool,
+    answer: oneshot::Sender<Approval>,
+}
+
+/// By approval id.
+type Pending = Arc<Mutex<HashMap<String, Waiting>>>;
 
 pub struct AppBackend {
     app: AppHandle,
@@ -152,8 +161,8 @@ impl AppBackend {
 
     fn deny_all_pending(&self, why: &str) {
         let senders: Vec<_> = lock(&self.pending).drain().collect();
-        for (id, (_, tx)) in senders {
-            let _ = tx.send(Approval::Denied(why.into()));
+        for (id, waiting) in senders {
+            let _ = waiting.answer.send(Approval::Denied(why.into()));
             let _ = self.app.emit(EVENT_APPROVAL_CLOSED, &id);
         }
     }
@@ -163,11 +172,11 @@ impl AppBackend {
             let mut pending = lock(&self.pending);
             let ids: Vec<String> = pending
                 .iter()
-                .filter(|(_, (agent, _))| agent == agent_id)
+                .filter(|(_, w)| w.agent_id == agent_id)
                 .map(|(id, _)| id.clone())
                 .collect();
             ids.into_iter()
-                .filter_map(|id| pending.remove(&id).map(|(_, tx)| (id, tx)))
+                .filter_map(|id| pending.remove(&id).map(|w| (id, w.answer)))
                 .collect()
         };
         for (id, tx) in senders {
@@ -283,7 +292,14 @@ impl Backend for AppBackend {
     async fn approve(&self, request: ApprovalRequest) -> Approval {
         let (tx, rx) = oneshot::channel();
         let id = request.id.clone();
-        lock(&self.pending).insert(id.clone(), (request.agent_id.clone(), tx));
+        let waiting = Waiting {
+            agent_id: request.agent_id.clone(),
+            host_id: request.host_id.clone(),
+            command: request.command.clone(),
+            rememberable: request.rememberable,
+            answer: tx,
+        };
+        lock(&self.pending).insert(id.clone(), waiting);
         let _guard = PendingGuard {
             id,
             pending: self.pending.clone(),
@@ -539,6 +555,7 @@ impl McpState {
             url: format!("http://127.0.0.1:{}/mcp", running.unwrap_or(config.port)),
             agents: config.agents,
             rules: config.rules,
+            grants: self.gateway.grants(),
             error: lock(&self.error).clone(),
             notice: lock(&self.notice).clone(),
             exe_path: std::env::current_exe()
@@ -556,6 +573,8 @@ pub struct McpStatus {
     url: String,
     agents: Vec<AgentToken>,
     rules: Vec<UserRule>,
+    /// "Allow for 1 hour" answers that still hold.
+    grants: Vec<Grant>,
     error: Option<String>,
     notice: Option<String>,
     /// For the Claude Desktop stdio bridge: `<exe> mcp`.
@@ -708,12 +727,68 @@ pub async fn mcp_rules_set(
 }
 
 #[tauri::command]
+pub async fn mcp_grant_revoke(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    id: String,
+) -> Result<McpStatus, String> {
+    state.gateway.revoke_grant(&id);
+    Ok(changed(&app, &state).await)
+}
+
+/// Whether an approval also answers for the same command later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Remember {
+    Hour,
+    Always,
+}
+
+/// Stores what "Allow for 1 hour" or "Always allow" means for a waiting request.
+fn remember(state: &McpState, id: &str, how: Remember) -> Result<(), String> {
+    let (agent_id, host_id, command) = {
+        let pending = lock(&state.gateway.backend().pending);
+        let w = pending.get(id).ok_or("this request is no longer waiting")?;
+        if !w.rememberable {
+            return Err("this action needs your approval every time".into());
+        }
+        (w.agent_id.clone(), w.host_id.clone(), w.command.clone())
+    };
+    if how == Remember::Hour {
+        state.gateway.grant(&agent_id, &host_id, &command);
+        return Ok(());
+    }
+    let rule = UserRule {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        scope: RuleScope::Host { id: host_id },
+        pattern: command.trim().to_owned(),
+        action: RuleAction::Allow,
+        exact: true,
+    };
+    rule.validate()?;
+    state.update(|c| {
+        if c.rules.len() >= MAX_RULES {
+            return Err(format!("at most {MAX_RULES} rules"));
+        }
+        c.rules.push(rule);
+        Ok(())
+    })
+}
+
+#[tauri::command]
 pub fn mcp_approval_respond(
+    app: AppHandle,
     state: State<'_, McpState>,
     id: String,
     approved: bool,
     command: Option<String>,
+    remember: Option<Remember>,
 ) -> Result<(), String> {
+    // An edited command is not the one the agent will send again.
+    if let Some(how) = remember.filter(|_| approved && command.is_none()) {
+        self::remember(&state, &id, how)?;
+        let _ = app.emit(EVENT_STATUS, ());
+    }
     let answer = if approved {
         Approval::Approved {
             command: command.filter(|c| !c.trim().is_empty()),
@@ -730,10 +805,12 @@ pub fn respond(app: &AppHandle, id: &str, answer: Approval) -> Result<(), String
 }
 
 fn answer_approval(state: &McpState, id: &str, answer: Approval) -> Result<(), String> {
-    let (_, tx) = lock(&state.gateway.backend().pending)
+    let waiting = lock(&state.gateway.backend().pending)
         .remove(id)
         .ok_or("this request is no longer waiting")?;
-    tx.send(answer)
+    waiting
+        .answer
+        .send(answer)
         .map_err(|_| "this request is no longer waiting".to_owned())
 }
 
@@ -745,6 +822,42 @@ fn read_audit(state: &McpState, limit: usize) -> Vec<Value> {
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
+}
+
+/// The host and the undo information of an activity entry. Read from the audit
+/// log, so the window can only name an entry, not a file.
+fn undo_entry(state: &McpState, id: &str) -> Result<(String, Undo), String> {
+    let entry = read_audit(state, 2000)
+        .into_iter()
+        .rev()
+        .find(|e| e["id"] == id)
+        .ok_or("this entry is no longer in the history")?;
+    let host = entry["hostId"].as_str().map(str::to_owned);
+    let undo = serde_json::from_value(entry["undo"].clone()).ok();
+    host.zip(undo)
+        .ok_or_else(|| "this change cannot be undone".to_owned())
+}
+
+/// The file now and before an agent's change, for the user to compare.
+#[tauri::command]
+pub async fn mcp_undo_preview(
+    state: State<'_, McpState>,
+    id: String,
+) -> Result<UndoPreview, String> {
+    let (host, undo) = undo_entry(&state, &id)?;
+    state.gateway.undo_preview(&host, &undo).await
+}
+
+/// Takes an agent's change back. `expected` is the hash of the file the
+/// user was shown, `None` when there was no file.
+#[tauri::command]
+pub async fn mcp_undo(
+    state: State<'_, McpState>,
+    id: String,
+    expected: Option<String>,
+) -> Result<(), String> {
+    let (host, undo) = undo_entry(&state, &id)?;
+    state.gateway.undo(&host, &undo, expected.as_deref()).await
 }
 
 /// Newest audit entries, oldest first.

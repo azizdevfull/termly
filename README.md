@@ -42,7 +42,8 @@ updates itself after that.
 Giving an agent your raw SSH key means trusting it with everything. Termly sits
 in between:
 
-- Agents address servers by alias and never see passwords or keys.
+- Agents address servers by alias and never get their passwords or keys.
+- Values that look like secrets are hidden in what agents read.
 - Per-host permission levels: `read-only`, `ask`, `auto`.
 - Dangerous commands always wait for your approval.
 - Every agent action is shown live and written to an audit log.
@@ -61,7 +62,7 @@ in between:
 Tools: `list_hosts`, `system_overview`, `disk_usage`, `processes`,
 `service_status`, `read_logs`, `read_file`, `network`, `http_check`,
 `docker_ps`, `docker_logs`, `list_tunnels` (read-only), and `run_command`, `write_file`,
-`upload_file`, `restart_service`, `docker_restart`, `open_tunnel`,
+`upload_file`, `restart_service`, `docker_restart`, `run_plan`, `open_tunnel`,
 `close_tunnel` (change things).
 
 Changes on `ask` hosts wait for your approval; you can edit a command or see a
@@ -77,6 +78,23 @@ flight. Each agent can be turned off, given a new token or removed on its own.
 Blocked commands stay blocked, read-only hosts stay read-only, and allow rules
 never match chained commands (`a; b`, `$(…)`, pipes). Reading files that may
 hold secrets and uploading files from this computer always ask.
+
+**Fewer prompts.** The arrow next to **Approve** allows the exact same command on
+that host for 1 hour (this agent) or always (all agents); take it back under
+**Rules**. Risky commands, root commands and file changes have no such option
+and ask every time. With `run_plan` an agent sends 2 to 10 steps at once: you see
+every command and diff, approve once, and Termly stops at the first step that
+fails.
+
+**Hidden secrets.** Private keys, known token formats, passwords in URLs and
+values of names such as `DB_PASSWORD` reach the agent and the audit log as
+`[REDACTED]`. This is a safety net, not a guarantee: a secret in an unknown
+format, or one a command encodes first, gets through.
+
+**Undo.** Open a file change in the AI activity panel and choose **Undo…** to
+compare the file with its version before the change and restore it. A file that
+did not exist before is deleted. The version you replace is kept as a
+`.termly-bak` copy, so an undo can be undone as well.
 
 **Tunnels.** `open_tunnel` forwards a port on this computer to a service the
 server can reach, so an agent can use, say, a database client that runs here.

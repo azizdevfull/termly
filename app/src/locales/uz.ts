@@ -152,6 +152,7 @@ export const uz = {
   "Docker logs": "Docker loglari",
   "Read file": "Faylni oʻqish",
   "Run command": "Buyruq ishga tushirish",
+  "Run a plan": "Reja bajarish",
   "Write file": "Faylga yozish",
   "Upload file": "Fayl yuklash",
   "Restart service": "Xizmatni qayta ishga tushirish",
@@ -265,6 +266,12 @@ export const uz = {
   "A rule matches an agent's command, or the file path for file tools. {star} matches any text. The most specific rule wins (host, then tag, then all hosts). Blocked commands stay blocked, read-only hosts stay read-only, and an allow rule never covers chained commands such as {example}.":
     "Qoida agent buyrugʻiga, fayl vositalarida esa fayl yoʻliga solishtiriladi. {star} istalgan matnga mos keladi. Eng aniq qoida ustun (host, keyin teg, keyin barcha hostlar). Taqiqlangan buyruqlar taqiqligicha, faqat oʻqish hostlari shundayligicha qoladi, ruxsat qoidasi esa {example} kabi zanjirlangan buyruqlarga hech qachon taalluqli emas.",
   "Remove rule": "Qoidani olib tashlash",
+  exact: "aynan",
+  "Only this exact command. Risky commands still ask.":
+    "Faqat aynan shu buyruq. Xavfli buyruqlar baribir soʻraladi.",
+  "Allowed for a while": "Vaqtincha ruxsat",
+  "{agent}, until {time}": "{agent}, {time} gacha",
+  "Take back": "Bekor qilish",
   "No rules yet. Each host's access level decides.":
     "Hali qoida yoʻq. Har bir hostning kirish darajasi hal qiladi.",
   "New rule": "Yangi qoida",
@@ -290,8 +297,43 @@ export const uz = {
   "Agent's reason": "Agent aytgan sabab",
   "No reason given.": "Sababi aytilmagan.",
   "File to read": "Oʻqiladigan fayl",
-  "Its content goes to the agent and the AI provider behind it.":
-    "Uning mazmuni agentga va uning ortidagi AI provayderga boradi.",
+  "Its content goes to the agent and the AI provider behind it. Values that look like secrets are hidden, but Termly may miss some.":
+    "Uning mazmuni agentga va uning ortidagi AI provayderga boradi. Maxfiy koʻringan qiymatlar yashiriladi, lekin Termly baʼzilarini oʻtkazib yuborishi mumkin.",
+  "{n} steps, one after another": "{n} ta qadam, ketma-ket",
+  "Approving runs all of them without asking again. Termly stops at the first step that fails; earlier steps stay in effect.":
+    "Tasdiqlasangiz, hammasi qayta soʻralmasdan bajariladi. Termly birinchi xato bergan qadamda toʻxtaydi; undan oldingi qadamlar oʻz kuchida qoladi.",
+  "More ways to approve": "Tasdiqlashning boshqa usullari",
+  "This exact command on {host}": "Aynan shu buyruq, {host}",
+  "Allow for 1 hour, this agent": "1 soatga ruxsat, shu agentga",
+  "Always allow, all agents": "Doim ruxsat, barcha agentlarga",
+  "{agent} may run this on {host} for 1 hour":
+    "{agent} buni {host} hostida 1 soat davomida bajara oladi",
+  "Agents may always run this on {host}":
+    "Agentlar buni {host} hostida doim bajara oladi",
+  "Take it back in AI agents → Rules.":
+    "AI agentlar → Qoidalar boʻlimida bekor qilish mumkin.",
+
+  // Undo
+  Undo: "Oʻzgarishni qaytarish",
+  "Undo…": "Oʻzgarishni qaytarish…",
+  "Undo this change?": "Bu oʻzgarish qaytarilsinmi?",
+  "Reading both versions…": "Ikkala versiya oʻqilmoqda…",
+  "The file is already as it was before this change.":
+    "Fayl allaqachon shu oʻzgarishdan oldingi holatda.",
+  "The file changed again after this. Undoing drops those changes too.":
+    "Fayl bundan keyin yana oʻzgargan. Qaytarsangiz, oʻsha oʻzgarishlar ham yoʻqoladi.",
+  "This is what undoing changes:": "Qaytarish faylda nimani oʻzgartiradi:",
+  "The file did not exist before. Undoing deletes it.":
+    "Bu fayl oldin yoʻq edi. Qaytarish uni oʻchiradi.",
+  "Binary file: {now} now, {before} before.":
+    "Binar fayl: hozir {now}, oldin {before}.",
+  "The current version is kept as a .termly-bak copy, so you can undo this too.":
+    "Hozirgi versiya .termly-bak nusxasi sifatida saqlanadi, buni ham qaytarish mumkin.",
+  Restore: "Tiklash",
+  "Delete the file": "Faylni oʻchirish",
+  "Change undone": "Oʻzgarish qaytarildi",
+  You: "Siz",
+  "Hidden secrets": "Yashirilgan maxfiy qiymatlar",
   "New file {path}": "Yangi fayl {path}",
   "Changes to {path}": "{path} oʻzgarishlari",
   "The current file is kept as a .termly-bak copy next to it.":

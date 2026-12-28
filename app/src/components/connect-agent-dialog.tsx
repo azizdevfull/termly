@@ -486,7 +486,11 @@ export function ConnectAgentDialog() {
             {tab === "agents" ? (
               <AgentsTab status={status} />
             ) : (
-              <AgentRules rules={status.rules} />
+              <AgentRules
+                rules={status.rules}
+                grants={status.grants}
+                agents={status.agents}
+              />
             )}
           </div>
         )}

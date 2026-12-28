@@ -12,6 +12,7 @@ use termly_core::Target;
 pub use termly_core::sudo::{quote, root_command};
 
 use crate::policy::{Risk, ToolKind, classify_command, classify_read, classify_write};
+use crate::redact::MARKER;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(300);
@@ -32,6 +33,26 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 /// Lines `read_file` returns by default and at most.
 const READ_LINES: u64 = 500;
 const MAX_READ_LINES: u64 = 2000;
+
+pub const MIN_PLAN_STEPS: usize = 2;
+pub const MAX_PLAN_STEPS: usize = 10;
+/// Tools a `run_plan` step may use.
+pub const PLAN_TOOLS: [&str; 14] = [
+    "run_command",
+    "write_file",
+    "restart_service",
+    "docker_restart",
+    "read_file",
+    "read_logs",
+    "service_status",
+    "http_check",
+    "docker_ps",
+    "docker_logs",
+    "system_overview",
+    "disk_usage",
+    "processes",
+    "network",
+];
 
 /// Static description of a tool.
 pub struct ToolDef {
@@ -208,6 +229,39 @@ pub static TOOLS: &[ToolDef] = &[
                     "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 300, "default": 30 }
                 },
                 "required": ["host", "command", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "run_plan",
+        kind: ToolKind::Mutating,
+        description: "Runs several steps in order after the user approves them all at once. Use it \
+            instead of separate calls when you already know the steps, e.g. edit a config, test it, \
+            reload the service, check the site. It stops at the first step that fails or exits with \
+            a non-zero status, so put checks between changes. You cannot use one step's output in \
+            a later one. Any step that would be refused on its own refuses the whole plan.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "reason": { "type": "string", "description": "What the plan achieves and why; shown to the user when they approve" },
+                    "steps": {
+                        "type": "array",
+                        "minItems": MIN_PLAN_STEPS,
+                        "maxItems": MAX_PLAN_STEPS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": { "type": "string", "enum": PLAN_TOOLS },
+                                "arguments": { "type": "object", "description": "Arguments of that tool, with its `host`. `reason` may be left out." }
+                            },
+                            "required": ["tool", "arguments"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["reason", "steps"],
                 "additionalProperties": false
             })
         },
@@ -566,6 +620,18 @@ pub fn sudo_hint(stderr: &str, password_saved: bool) -> Option<&'static str> {
     }
 }
 
+/// An agent that saw a hidden value and writes the marker back would destroy it.
+fn no_marker(text: &[u8]) -> Result<(), String> {
+    if text.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()) {
+        return Err(format!(
+            "this contains `{MARKER}`, which stands for a value Termly hid from you; writing it \
+             would replace the real value. Change only the other lines, e.g. with sed through \
+             run_command, or ask the user to edit the file."
+        ));
+    }
+    Ok(())
+}
+
 /// Builds the command for a host tool. `list_hosts` is handled by the gateway.
 pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> {
     let mut plan = plan_as_user(name, args)?;
@@ -715,6 +781,7 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
         }
         "run_command" => {
             let command = args.str("command")?.to_owned();
+            no_marker(command.as_bytes())?;
             let secs = args.int("timeout_seconds", DEFAULT_TIMEOUT.as_secs(), MAX_TIMEOUT.as_secs())?;
             Plan {
                 risk: classify_command(&command),
@@ -752,6 +819,7 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
                 Some(Value::String(s)) => s.clone(),
                 _ => return Err("missing required argument `content`".into()),
             };
+            no_marker(content.as_bytes())?;
             if content.len() > MAX_WRITE_BYTES {
                 return Err(format!(
                     "`content` is larger than {} KiB",
@@ -862,6 +930,41 @@ fn expand_home(path: &str) -> Option<std::path::PathBuf> {
     }
 }
 
+/// The reason and the steps (tool and arguments) of a `run_plan` call.
+/// Steps without their own reason get the plan's.
+pub type PlanSteps = Vec<(&'static ToolDef, Map<String, Value>)>;
+
+pub fn plan_steps(args: &Args<'_>) -> Result<(String, PlanSteps), String> {
+    let why = reason(args)?.unwrap_or_default();
+    let Some(Value::Array(list)) = args.0.get("steps") else {
+        return Err("`steps` must be a list".into());
+    };
+    if !(MIN_PLAN_STEPS..=MAX_PLAN_STEPS).contains(&list.len()) {
+        return Err(format!(
+            "a plan has {MIN_PLAN_STEPS} to {MAX_PLAN_STEPS} steps"
+        ));
+    }
+    let mut steps = Vec::with_capacity(list.len());
+    for (i, step) in list.iter().enumerate() {
+        let n = i + 1;
+        let tool = step.get("tool").and_then(Value::as_str).unwrap_or_default();
+        let def = find(tool)
+            .filter(|d| PLAN_TOOLS.contains(&d.name))
+            .ok_or_else(|| format!("step {n}: `{tool}` cannot be a step of a plan"))?;
+        let mut step_args = step
+            .get("arguments")
+            .and_then(Value::as_object)
+            .cloned()
+            .ok_or_else(|| format!("step {n}: `arguments` must be an object"))?;
+        let own_reason = step_args.get("reason").and_then(Value::as_str);
+        if own_reason.is_none_or(|r| r.trim().is_empty()) {
+            step_args.insert("reason".into(), Value::String(why.clone()));
+        }
+        steps.push((def, step_args));
+    }
+    Ok((why, steps))
+}
+
 fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
     let path = args.str("path")?;
     absolute_path("path", path)?;
@@ -914,6 +1017,7 @@ fn upload_plan(args: &Args<'_>) -> Result<Plan, String> {
             let data = data_encoding::BASE64
                 .decode(clean.as_bytes())
                 .map_err(|e| format!("`content_base64` is not valid base64: {e}"))?;
+            no_marker(&data)?;
             (data, None)
         }
     };
@@ -955,9 +1059,9 @@ fn upload_command(path: &str, mode: Option<&str>) -> String {
     let chmod = mode.map_or_else(String::new, |m| format!("chmod {m} {q}; "));
     format!(
         "set -e; d=$(dirname -- {q}); [ -d \"$d\" ] || mkdir -p -- \"$d\"; \
-         if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; \
-         cat > {q}; {chmod}echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\"; \
-         echo \"sha256: $( (sha256sum -- {q} 2>/dev/null || shasum -a 256 -- {q}) | cut -d' ' -f1)\""
+         {backup}cat > {q}; {chmod}echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\"; \
+         echo \"sha256: $( (sha256sum -- {q} 2>/dev/null || shasum -a 256 -- {q}) | cut -d' ' -f1)\"",
+        backup = backup_command(path),
     )
 }
 
@@ -973,12 +1077,22 @@ fn read_lines_command(path: &str, from: u64, to: u64) -> String {
     )
 }
 
+/// Copies an existing file to a new `.termly-bak-<time>` name and prints it.
+pub fn backup_command(path: &str) -> String {
+    let q = quote(path);
+    format!(
+        "if [ -e {q} ]; then t={q}.termly-bak-$(date +%Y%m%d%H%M%S); b=$t; n=0; \
+         while [ -e \"$b\" ]; do n=$((n+1)); b=$t-$n; done; \
+         cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; "
+    )
+}
+
 /// Backs up the existing file, then replaces it with stdin.
 fn write_command(path: &str) -> String {
     let q = quote(path);
     format!(
-        "set -e; if [ -e {q} ]; then b={q}.termly-bak-$(date +%Y%m%d%H%M%S); \
-         cp -p -- {q} \"$b\"; echo \"backup: $b\"; fi; cat > {q}; echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\""
+        "set -e; {backup}cat > {q}; echo \"wrote $(wc -c < {q} | tr -d ' ') bytes\"",
+        backup = backup_command(path),
     )
 }
 

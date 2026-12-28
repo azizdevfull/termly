@@ -97,6 +97,10 @@ Goal: agents can change things, with guardrails.
 - [x] `write_file` with diff preview and automatic backup before write
 - [x] `upload_file` — from the agent or from this computer (always asks), SHA-256 checked
 - [x] `restart_service`, `docker_restart`, `docker_logs`
+- [x] Secrets hidden in tool output (tokens, keys, passwords in URLs and settings)
+- [x] Undo a file change from the activity panel
+- [x] Allow a command for 1 hour or always from the approval
+- [x] `run_plan`: several steps, one approval, stops at the first failure
 - [x] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
 
 ## Phase 3 — Full SSH client
@@ -109,7 +113,7 @@ Goal: Termly is also a daily-driver SSH client for humans.
 - [x] Session restore and auto-reconnect
 - [x] SFTP dual-pane file manager, drag-and-drop
 - [x] Built-in text editor for remote and local files
-- [ ] Save files as root through sudo in the editor
+- [x] Save files as root through sudo in the editor
 - [x] Port forwarding: local and dynamic (SOCKS), also for agents (`open_tunnel`, always asks)
 - [ ] Remote port forwarding (`ssh -R`)
 - [x] Jump host / ProxyJump (chains, imported from ~/.ssh/config)

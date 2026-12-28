@@ -188,6 +188,8 @@ pub struct TelegramStatus {
 struct Pending {
     message_id: i64,
     text: String,
+    /// The message shows all that would run, so it may have an Approve button.
+    can_approve: bool,
 }
 
 pub struct Telegram {
@@ -315,7 +317,19 @@ fn request_text(request: &ApprovalRequest) -> String {
         "\n<pre>{}</pre>",
         escape(&shorten(&request.command, MAX_COMMAND_CHARS))
     ));
+    if !fits(request) {
+        text.push_str(tr(
+            "\nThis plan is too long to show here. Open Termly to approve it.",
+            "\nBu reja shu yerga sigʻmaydi. Tasdiqlash uchun Termlyʼni oching.",
+        ));
+    }
     text
+}
+
+/// Whether the message shows every step of a plan. One that does not can
+/// only be denied from here.
+fn fits(request: &ApprovalRequest) -> bool {
+    request.steps.is_empty() || request.command.chars().count() <= MAX_COMMAND_CHARS
 }
 
 fn switch_text(enabled: bool) -> &'static str {
@@ -527,11 +541,22 @@ impl Telegram {
         }
         let text = request_text(request);
         match self
-            .send(chat_id, &text, Some(approval_buttons(&request.id)))
+            .send(
+                chat_id,
+                &text,
+                Some(approval_buttons(&request.id, fits(request))),
+            )
             .await
         {
             Ok(message_id) => {
-                lock(&self.messages).insert(request.id.clone(), Pending { message_id, text });
+                lock(&self.messages).insert(
+                    request.id.clone(),
+                    Pending {
+                        message_id,
+                        text,
+                        can_approve: fits(request),
+                    },
+                );
                 true
             }
             Err(e) => {
@@ -561,6 +586,7 @@ impl Telegram {
                 Pending {
                     message_id: pending.message_id,
                     text,
+                    can_approve: false,
                 },
             ));
         }
@@ -768,9 +794,9 @@ impl Telegram {
         let Some(chat_id) = self.linked_chat() else {
             return;
         };
-        let waiting: Vec<(String, i64, String)> = lock(&self.messages)
+        let waiting: Vec<(String, i64, String, bool)> = lock(&self.messages)
             .iter()
-            .map(|(id, p)| (id.clone(), p.message_id, p.text.clone()))
+            .map(|(id, p)| (id.clone(), p.message_id, p.text.clone(), p.can_approve))
             .collect();
         if waiting.is_empty() {
             self.say(
@@ -783,8 +809,11 @@ impl Telegram {
             .await;
             return;
         }
-        for (id, old, text) in waiting {
-            match self.send(chat_id, &text, Some(approval_buttons(&id))).await {
+        for (id, old, text, can_approve) in waiting {
+            match self
+                .send(chat_id, &text, Some(approval_buttons(&id, can_approve)))
+                .await
+            {
                 Ok(message_id) => {
                     if let Some(p) = lock(&self.messages).get_mut(&id) {
                         p.message_id = message_id;
@@ -990,10 +1019,15 @@ impl Telegram {
     }
 }
 
-fn approval_buttons(id: &str) -> Value {
+fn approval_buttons(id: &str, can_approve: bool) -> Value {
+    let deny =
+        json!({ "text": tr("❌ Deny", "❌ Rad etish"), "callback_data": format!("{DENY}{id}") });
+    if !can_approve {
+        return json!([[deny]]);
+    }
     json!([[
         { "text": tr("✅ Approve", "✅ Tasdiqlash"), "callback_data": format!("{APPROVE}{id}") },
-        { "text": tr("❌ Deny", "❌ Rad etish"), "callback_data": format!("{DENY}{id}") },
+        deny,
     ]])
 }
 

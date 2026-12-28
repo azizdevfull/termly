@@ -5,6 +5,23 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.17.0 — 2026-12-28
+
+### New
+
+- **Maxfiy maʼlumotlar agentlardan yashiriladi.** Maxfiy kalitlar, tokenlar, URL ichidagi parollar va `DB_PASSWORD` kabi qiymatlar agent oʻqiydigan matnda va faollik jurnalida [REDACTED] boʻlib chiqadi. Termly har bir maxfiy maʼlumotni taniy olmaydi, shuning uchun agentga nimani oʻqitayotganingizga eʼtiborli boʻling.
+- **Agentning fayldagi oʻzgarishini qaytarish.** AI faolligida oʻzgarishni ochib, “Oʻzgarishni qaytarish…”ni tanlang: Termly farqni koʻrsatadi va oldingi versiyani tiklaydi. Qaytarishning oʻzini ham qaytarsa boʻladi. [try:activity]
+- **1 soatga yoki doim ruxsat.** Tasdiqlash yonidagi strelka aynan shu buyruqqa qayta soʻramasdan ishlashga ruxsat beradi. Xavfli buyruqlar, root buyruqlari va fayl oʻzgarishlari baribir har safar soʻraladi.
+- **Butun rejani bir marta tasdiqlash.** Agent 10 tagacha qadamni birga yuborishi mumkin (`run_plan`). Har bir buyruq va fayl oʻzgarishini koʻrasiz, bir marta tasdiqlaysiz, Termly esa birinchi xato bergan qadamda toʻxtaydi. Agentlar yangi vositani koʻrishi uchun ularni qayta ulang.
+
+### Improved
+
+- Tanlagan ranglar sxemangiz endi faqat terminalni emas, butun ilovani boʻyaydi. [try:settings]
+
+### Fixed
+
+- Bitta faylga bir soniya ichida qilingan ikki oʻzgarish endi bitta zaxira nusxani boʻlishmaydi.
+
 ## 0.16.1 — 2026-12-25
 
 ### New

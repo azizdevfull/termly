@@ -9,12 +9,14 @@ import {
   OctagonX,
   Search,
   TriangleAlert,
+  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Tooltip } from "@/components/ui/misc";
+import { UndoDialog } from "@/components/undo-dialog";
 import { toolLabel, useMcp, type Activity } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
 import { dateLocale, tr, trError, trKnown } from "@/lib/i18n";
@@ -51,6 +53,7 @@ function StatusIcon({ a }: { a: Activity }) {
 
 function Row({ a }: { a: Activity }) {
   const [open, setOpen] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   return (
     <li className="border-b">
       <button
@@ -85,7 +88,9 @@ function Row({ a }: { a: Activity }) {
         <div className="space-y-2 px-3 pb-3 pl-9 text-[12px]">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-muted-foreground">
             <dt>{tr("Agent")}</dt>
-            <dd className="text-foreground">{a.agent}</dd>
+            <dd className="text-foreground">
+              {a.agentId === "user" ? tr("You") : a.agent}
+            </dd>
             {a.reason && (
               <>
                 <dt>{tr("Reason")}</dt>
@@ -115,12 +120,30 @@ function Row({ a }: { a: Activity }) {
                 </dd>
               </>
             )}
+            {!!a.redacted && (
+              <>
+                <dt>{tr("Hidden secrets")}</dt>
+                <dd className="text-foreground">{a.redacted}</dd>
+              </>
+            )}
           </dl>
           {a.error && <p className="text-destructive">{trError(a.error)}</p>}
           {a.output && (
             <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[11px] whitespace-pre-wrap">
               {a.output}
             </pre>
+          )}
+          {a.undo && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setUndoing(true)}
+            >
+              <Undo2 /> {tr("Undo…")}
+            </Button>
+          )}
+          {undoing && (
+            <UndoDialog entry={a} onClose={() => setUndoing(false)} />
           )}
         </div>
       )}

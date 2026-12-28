@@ -8,6 +8,23 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.17.0 — 2026-12-28
+
+### New
+
+- **Secrets stay hidden from agents.** Private keys, access tokens, passwords in URLs and values such as `DB_PASSWORD` show up as [REDACTED] in what agents read and in the activity log. Termly cannot recognise every secret, so stay careful with what you let agents read.
+- **Undo an agent's file change.** Open the change in AI activity and choose "Undo…": Termly shows the difference and puts the previous version back. You can undo the undo, too. [try:activity]
+- **Allow for 1 hour, or always.** The arrow next to Approve lets the exact same command run without asking again. Risky commands, root commands and file changes still ask every time.
+- **Approve a whole plan at once.** An agent can send up to 10 steps together (`run_plan`). You see every command and file change, approve once, and Termly stops at the first step that fails. Reconnect your agents so they see the new tool.
+
+### Improved
+
+- The color scheme you choose now colors the whole app, not only the terminal. [try:settings]
+
+### Fixed
+
+- Two changes to the same file within one second no longer share a backup copy.
+
 ## 0.16.1 — 2026-12-25
 
 ### New

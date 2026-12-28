@@ -358,6 +358,25 @@ export const uzErrors: [en: string, uz: string][] = [
     "kalit, parol yoki boshqa maxfiy maʼlumot boʻlishi mumkin boʻlgan faylni oʻqiydi",
   ],
   ["empty command", "boʻsh buyruq"],
+  ["several steps are risky", "bir nechta qadam xavfli"],
+  ["stopped at step {0} of {1}", "{1} qadamdan {0}-qadamda toʻxtadi"],
+  ["this now needs the user's approval", "bu endi tasdigʻingizni talab qiladi"],
+  [
+    "this action needs your approval every time",
+    "bu amal har safar tasdigʻingizni talab qiladi",
+  ],
+
+  // Undo
+  ["this entry is no longer in the history", "bu yozuv tarixda endi yoʻq"],
+  ["this change cannot be undone", "bu oʻzgarishni qaytarib boʻlmaydi"],
+  ["the backup is no longer on the server", "zaxira nusxa serverda endi yoʻq"],
+  [
+    "the file changed after you opened this; look at it again",
+    "siz ochganingizdan keyin fayl oʻzgardi; qaytadan koʻrib chiqing",
+  ],
+  ["could not read the file", "faylni oʻqib boʻlmadi"],
+  ["not a regular file", "oddiy fayl emas"],
+  ["the server could not restore the file", "server faylni tiklay olmadi"],
   [
     "copies a file from this computer to the server",
     "faylni shu kompyuterdan serverga nusxalaydi",

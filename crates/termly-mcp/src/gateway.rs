@@ -2,23 +2,32 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use termly_core::ssh::ExecOutput;
 use termly_core::{PermissionLevel, SudoMode};
 use tokio::sync::watch;
 
-use crate::policy::{Decision, Risk, UserRule, decide_with_rule, matching_rule};
+use crate::policy::{Decision, Risk, ToolKind, UserRule, decide_with_rule, matching_rule};
+use crate::redact::redact;
 use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan, TunnelSpec, Upload};
+use crate::undo::{self, Undo, UndoPreview, Version};
 
 /// Output kept per stream of a command.
 pub const MAX_OUTPUT: usize = 64 * 1024;
 /// Calls one agent may make per minute.
 pub const RATE_LIMIT: usize = 60;
 const OUTPUT_PREVIEW: usize = 4 * 1024;
+/// How long "Allow for 1 hour" lasts.
+pub const GRANT_MS: u64 = 60 * 60 * 1000;
+const STOPPED: &str = "stopped by the kill switch";
+/// Agent id of the user's own entries in the activity log.
+pub const USER: &str = "user";
 
 /// The agent making a call, identified by its token.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +99,34 @@ pub struct ApprovalRequest {
     pub read_path: Option<String>,
     /// Runs as root through sudo.
     pub as_root: bool,
+    /// The user may allow this exact command for a while or for good.
+    pub rememberable: bool,
+    /// For `run_plan`: everything that runs once approved, in order.
+    pub steps: Vec<PlanStep>,
+}
+
+/// One step of a plan as shown in the approval prompt.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub tool: String,
+    pub host_alias: String,
+    pub command: String,
+    pub risk: Option<String>,
+    pub write: Option<WriteDiff>,
+    pub as_root: bool,
+}
+
+/// "Allow for 1 hour": one agent may repeat one exact command on one host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grant {
+    pub id: String,
+    pub agent_id: String,
+    pub host_id: String,
+    pub command: String,
+    /// Unix time in milliseconds.
+    pub expires: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +158,7 @@ pub struct Activity {
     pub agent: String,
     pub agent_id: String,
     pub host: Option<String>,
+    pub host_id: Option<String>,
     pub tool: String,
     /// Command, path or other detail.
     pub detail: String,
@@ -133,6 +171,10 @@ pub struct Activity {
     pub duration_ms: Option<u64>,
     pub output: Option<String>,
     pub error: Option<String>,
+    /// Values hidden from the agent in the output.
+    pub redacted: usize,
+    /// Set when the user can take this change back.
+    pub undo: Option<Undo>,
 }
 
 impl Activity {
@@ -143,6 +185,7 @@ impl Activity {
             agent: caller.name.clone(),
             agent_id: caller.id.clone(),
             host: Some(host_alias.to_owned()),
+            host_id: None,
             tool: tool.to_owned(),
             detail: String::new(),
             reason: None,
@@ -153,8 +196,55 @@ impl Activity {
             duration_ms: None,
             output: None,
             error: None,
+            redacted: 0,
+            undo: None,
         }
     }
+
+    fn denied(&mut self, by: &str, why: &str) {
+        self.status = Status::Denied;
+        self.decided_by = Some(by.into());
+        self.error = Some(why.into());
+    }
+}
+
+/// Who a denial came from, for the log.
+fn denied_by(why: &str) -> &'static str {
+    if why.contains("kill switch") {
+        "kill switch"
+    } else if why.contains("timed out") {
+        "timeout"
+    } else {
+        "user"
+    }
+}
+
+/// What a call does, for the activity feed.
+fn detail(name: &str, plan: &Plan) -> String {
+    let text = match (&plan.write, &plan.upload) {
+        (Some((path, content)), _) => format!("{path} ({} bytes)", content.len()),
+        (_, Some(up)) => format!(
+            "{} ({} bytes from {})",
+            up.path,
+            up.bytes,
+            up.source.as_deref().unwrap_or("the agent")
+        ),
+        _ if name == "read_file" => plan.subject.clone(),
+        _ => plan.command.clone(),
+    };
+    if plan.as_root {
+        format!("(root) {text}")
+    } else {
+        text
+    }
+}
+
+/// A validated step of a plan.
+struct Step {
+    tool: &'static str,
+    kind: ToolKind,
+    host: HostInfo,
+    plan: Plan,
 }
 
 /// A tunnel an agent opened.
@@ -219,6 +309,7 @@ pub struct Gateway<B> {
     agent_kill: Mutex<HashMap<String, watch::Sender<u64>>>,
     calls: Mutex<HashMap<String, VecDeque<Instant>>>,
     rules: RwLock<Vec<UserRule>>,
+    grants: Mutex<Vec<Grant>>,
 }
 
 pub fn now_ms() -> u64 {
@@ -271,12 +362,84 @@ impl<B: Backend> Gateway<B> {
             agent_kill: Mutex::default(),
             calls: Mutex::default(),
             rules: RwLock::default(),
+            grants: Mutex::default(),
         }
     }
 
     /// Replaces the user's rules; calls already decided are not affected.
     pub fn set_rules(&self, rules: Vec<UserRule>) {
         *self.rules.write().unwrap_or_else(|e| e.into_inner()) = rules;
+    }
+
+    fn lock_grants(&self) -> std::sync::MutexGuard<'_, Vec<Grant>> {
+        let mut grants = self.grants.lock().unwrap_or_else(|e| e.into_inner());
+        let now = now_ms();
+        grants.retain(|g| g.expires > now);
+        grants
+    }
+
+    /// Lets an agent repeat an approved command without asking, for an hour.
+    pub fn grant(&self, agent_id: &str, host_id: &str, command: &str) {
+        let mut grants = self.lock_grants();
+        grants
+            .retain(|g| !(g.agent_id == agent_id && g.host_id == host_id && g.command == command));
+        grants.push(Grant {
+            id: uuid::Uuid::new_v4().to_string(),
+            agent_id: agent_id.to_owned(),
+            host_id: host_id.to_owned(),
+            command: command.to_owned(),
+            expires: now_ms() + GRANT_MS,
+        });
+    }
+
+    /// Grants that still hold.
+    pub fn grants(&self) -> Vec<Grant> {
+        self.lock_grants().clone()
+    }
+
+    pub fn revoke_grant(&self, id: &str) {
+        self.lock_grants().retain(|g| g.id != id);
+    }
+
+    /// What happens with a call, and whether the user may answer for later
+    /// calls too: only for a plain command that nothing but the host's `ask`
+    /// level holds back.
+    fn decide(
+        &self,
+        agent_id: &str,
+        host: &HostInfo,
+        kind: ToolKind,
+        plan: &Plan,
+    ) -> (Decision, bool) {
+        let (decision, ruled) = {
+            let rules = self.rules.read().unwrap_or_else(|e| e.into_inner());
+            let rule = matching_rule(&rules, &host.id, &host.tags, &plan.subject);
+            (
+                decide_with_rule(kind, host.permission, &plan.risk, rule),
+                rule.is_some(),
+            )
+        };
+        let decision = match decision {
+            Decision::Allow if plan.always_ask => Decision::Ask,
+            d => d,
+        };
+        let rememberable = decision == Decision::Ask
+            && !ruled
+            && !plan.always_ask
+            && kind == ToolKind::Mutating
+            && plan.risk == Risk::Normal
+            && plan.write.is_none()
+            && plan.upload.is_none()
+            && plan.tunnel.is_none();
+        let granted = rememberable
+            && self.lock_grants().iter().any(|g| {
+                g.agent_id == agent_id && g.host_id == host.id && g.command == plan.command
+            });
+        if granted {
+            (Decision::Allow, false)
+        } else {
+            (decision, rememberable)
+        }
     }
 
     fn agent_switch(&self, agent_id: &str) -> watch::Receiver<u64> {
@@ -286,8 +449,9 @@ impl<B: Backend> Gateway<B> {
             .subscribe()
     }
 
-    /// Cancels the running and pending calls of one agent.
+    /// Cancels the running and pending calls of one agent and its grants.
     pub fn kill_agent(&self, agent_id: &str) {
+        self.lock_grants().retain(|g| g.agent_id != agent_id);
         let map = self.agent_kill.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(tx) = map.get(agent_id) {
             tx.send_modify(|n| *n += 1);
@@ -298,12 +462,13 @@ impl<B: Backend> Gateway<B> {
         &self.backend
     }
 
-    /// Cancels every running and pending call.
+    /// Cancels every running and pending call and every grant.
     pub fn kill_all(&self) {
+        self.lock_grants().clear();
         self.kill.send_modify(|n| *n += 1);
     }
 
-    fn over_limit(&self, agent: &str) -> bool {
+    fn over_limit(&self, agent: &str, new: usize) -> bool {
         let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
         let window = calls.entry(agent.to_owned()).or_default();
         let now = Instant::now();
@@ -313,10 +478,10 @@ impl<B: Backend> Gateway<B> {
         {
             window.pop_front();
         }
-        if window.len() >= RATE_LIMIT {
+        if window.len() + new > RATE_LIMIT {
             return true;
         }
-        window.push_back(now);
+        window.extend(std::iter::repeat_n(now, new));
         false
     }
 
@@ -421,7 +586,14 @@ impl<B: Backend> Gateway<B> {
         let Some(def) = tools::find(name) else {
             return ToolResult::error(format!("unknown tool `{name}`"));
         };
-        if self.over_limit(&caller.id) {
+        // Each step of a plan counts as a call.
+        let calls = match args.get("steps") {
+            Some(Value::Array(steps)) if name == "run_plan" => {
+                steps.len().clamp(1, tools::MAX_PLAN_STEPS)
+            }
+            _ => 1,
+        };
+        if self.over_limit(&caller.id, calls) {
             return ToolResult::error(format!(
                 "rate limit: at most {RATE_LIMIT} calls per minute; wait and retry"
             ));
@@ -434,65 +606,28 @@ impl<B: Backend> Gateway<B> {
         match name {
             "list_tunnels" => return self.list_tunnels(&caller),
             "close_tunnel" => return self.close_tunnel(&caller, &args),
+            "run_plan" => return self.run_plan(&caller, &args).await,
             _ => {}
         }
-        let alias = match args.str("host") {
-            Ok(a) => a,
+        let host = match self.host(&args) {
+            Ok(h) => h,
             Err(e) => return ToolResult::error(e),
         };
-        let Some(host) = self
-            .backend
-            .hosts()
-            .into_iter()
-            .find(|h| h.alias.eq_ignore_ascii_case(alias))
-        else {
-            return ToolResult::error(format!(
-                "unknown host `{alias}`; call list_hosts for the available aliases"
-            ));
-        };
         let mut entry = Activity::new(&caller, &host.alias, name);
+        entry.host_id = Some(host.id.clone());
         let plan = match tools::plan(name, &args, host.is_root) {
             Ok(p) => p,
             Err(e) => return ToolResult::error(e),
         };
-        entry.detail = match (&plan.write, &plan.upload) {
-            (Some((path, content)), _) => format!("{path} ({} bytes)", content.len()),
-            (_, Some(up)) => format!(
-                "{} ({} bytes from {})",
-                up.path,
-                up.bytes,
-                up.source.as_deref().unwrap_or("the agent")
-            ),
-            _ if name == "read_file" => plan.subject.clone(),
-            _ => plan.command.clone(),
-        };
-        if plan.as_root {
-            entry.detail.insert_str(0, "(root) ");
-        }
+        entry.detail = detail(name, &plan);
         entry.reason.clone_from(&plan.reason);
 
-        let mut killed = self.kill.subscribe();
-        let mut agent_killed = self.agent_switch(&caller.id);
-        let stop = async move {
-            tokio::select! {
-                _ = killed.changed() => {}
-                _ = agent_killed.changed() => {}
-            }
-        };
+        let stop = self.stop_signal(&caller.id);
         tokio::pin!(stop);
-        let decision = {
-            let rules = self.rules.read().unwrap_or_else(|e| e.into_inner());
-            let rule = matching_rule(&rules, &host.id, &host.tags, &plan.subject);
-            match decide_with_rule(def.kind, host.permission, &plan.risk, rule) {
-                Decision::Allow if plan.always_ask => Decision::Ask,
-                d => d,
-            }
-        };
+        let (decision, rememberable) = self.decide(&caller.id, &host, def.kind, &plan);
         let (command, decided_by) = match decision {
             Decision::Deny(why) => {
-                entry.status = Status::Denied;
-                entry.decided_by = Some("policy".into());
-                entry.error = Some(why.clone());
+                entry.denied("policy", &why);
                 self.backend.activity(&entry);
                 return ToolResult::error(format!("denied: {why}"));
             }
@@ -500,22 +635,17 @@ impl<B: Backend> Gateway<B> {
             Decision::Ask => {
                 entry.status = Status::WaitingApproval;
                 self.backend.activity(&entry);
-                let request = self.approval_request(&entry, &host, &plan).await;
+                let request = ApprovalRequest {
+                    rememberable,
+                    ..self.approval_request(&entry, &host, &plan).await
+                };
                 let answer = tokio::select! {
                     a = self.backend.approve(request) => a,
-                    () = &mut stop => Approval::Denied("stopped by the kill switch".into()),
+                    () = &mut stop => Approval::Denied(STOPPED.into()),
                 };
                 match answer {
                     Approval::Denied(why) => {
-                        entry.status = Status::Denied;
-                        entry.decided_by = Some(if why.contains("kill switch") {
-                            "kill switch".into()
-                        } else if why.contains("timed out") {
-                            "timeout".into()
-                        } else {
-                            "user".into()
-                        });
-                        entry.error = Some(why.clone());
+                        entry.denied(denied_by(&why), &why);
                         self.backend.activity(&entry);
                         return ToolResult::error(format!(
                             "the user did not approve this action ({why}). Do not retry it unchanged; \
@@ -552,7 +682,7 @@ impl<B: Backend> Gateway<B> {
                 r = tokio::time::timeout(plan.timeout, open) => r.unwrap_or_else(|_| {
                     Err(format!("timed out after {}s", plan.timeout.as_secs()))
                 }),
-                () = &mut stop => Err("stopped by the kill switch".into()),
+                () = &mut stop => Err(STOPPED.into()),
             };
             // The kill switch closes open tunnels; one that opened at that very
             // moment may have been missed.
@@ -561,7 +691,7 @@ impl<B: Backend> Gateway<B> {
                     biased;
                     () = &mut stop => {
                         self.backend.close_tunnel(&caller.id, id);
-                        opened = Err("stopped by the kill switch".into());
+                        opened = Err(STOPPED.into());
                     }
                     () = std::future::ready(()) => {}
                 }
@@ -594,6 +724,45 @@ impl<B: Backend> Gateway<B> {
             return result;
         }
 
+        self.execute(&host, &plan, command, &mut entry, stop.as_mut())
+            .await
+            .0
+    }
+
+    /// The host named in a call.
+    fn host(&self, args: &Args<'_>) -> Result<HostInfo, String> {
+        let alias = args.str("host")?;
+        self.backend
+            .hosts()
+            .into_iter()
+            .find(|h| h.alias.eq_ignore_ascii_case(alias))
+            .ok_or_else(|| {
+                format!("unknown host `{alias}`; call list_hosts for the available aliases")
+            })
+    }
+
+    /// Resolves once the kill switch is pressed, for this agent or for all.
+    fn stop_signal(&self, agent_id: &str) -> impl Future<Output = ()> + Send + use<B> {
+        let mut killed = self.kill.subscribe();
+        let mut agent_killed = self.agent_switch(agent_id);
+        async move {
+            tokio::select! {
+                _ = killed.changed() => {}
+                _ = agent_killed.changed() => {}
+            }
+        }
+    }
+
+    /// Runs an approved command and records how it ended. True when it
+    /// succeeded with exit status 0.
+    async fn execute(
+        &self,
+        host: &HostInfo,
+        plan: &Plan,
+        command: String,
+        entry: &mut Activity,
+        mut stop: Pin<&mut (impl Future<Output = ()> + Send)>,
+    ) -> (ToolResult, bool) {
         let (command, password) = if plan.as_root {
             (
                 tools::root_command(&command, host.sudo_password()),
@@ -611,14 +780,27 @@ impl<B: Backend> Gateway<B> {
                 Ok(r) => r,
                 Err(_) => Err(format!("timed out after {}s", plan.timeout.as_secs())),
             },
-            () = &mut stop => Err("stopped by the kill switch".into()),
+            () = &mut stop => Err(STOPPED.into()),
         };
         let elapsed = started.elapsed();
         entry.duration_ms = Some(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX));
+        let mut succeeded = false;
         let result = match outcome {
-            Ok(out) => {
+            Ok(mut out) => {
                 entry.status = Status::Done;
                 entry.exit_status = out.exit_status;
+                succeeded = out.exit_status == Some(0);
+                entry.undo = undo_of(plan, &out);
+                // Compared before anything in the output is hidden.
+                let verified = plan
+                    .upload
+                    .as_ref()
+                    .is_some_and(|up| out.stdout.contains(&format!("sha256: {}", up.sha256)));
+                for stream in [&mut out.stdout, &mut out.stderr] {
+                    let (clean, hidden) = redact(stream);
+                    *stream = clean;
+                    entry.redacted += hidden;
+                }
                 let mut text = fence(&host.alias, &out, elapsed);
                 if plan.as_root
                     && out.exit_status != Some(0)
@@ -635,10 +817,16 @@ impl<B: Backend> Gateway<B> {
                     text.push_str("\nTermly: ");
                     text.push_str(hint);
                 }
+                if entry.redacted > 0 {
+                    text.push_str(&format!(
+                        "\nTermly: {} value(s) that look like secrets are hidden as [REDACTED]. \
+                         Work without them; do not try to get them another way or write the marker \
+                         into a file.",
+                        entry.redacted
+                    ));
+                }
                 if let Some(up) = &plan.upload {
-                    let ok = out.exit_status == Some(0)
-                        && out.stdout.contains(&format!("sha256: {}", up.sha256));
-                    text.push_str(&if ok {
+                    text.push_str(&if succeeded && verified {
                         format!(
                             "\nTermly: checksum verified ({} bytes, sha256 {}).",
                             up.bytes, up.sha256
@@ -671,8 +859,420 @@ impl<B: Backend> Gateway<B> {
                 ToolResult::error(format!("failed on {}: {e}", host.alias))
             }
         };
+        self.backend.activity(entry);
+        (result, succeeded)
+    }
+
+    /// Runs `run_plan`: checks every step, asks once, then runs them in order
+    /// until one fails.
+    async fn run_plan(&self, caller: &Caller, args: &Args<'_>) -> ToolResult {
+        let (reason, calls) = match tools::plan_steps(args) {
+            Ok(p) => p,
+            Err(e) => return ToolResult::error(e),
+        };
+        let mut steps = Vec::with_capacity(calls.len());
+        for (i, (def, step_args)) in calls.iter().enumerate() {
+            let step_args = Args::new(step_args);
+            let step = self.host(&step_args).and_then(|host| {
+                let plan = tools::plan(def.name, &step_args, host.is_root)?;
+                Ok(Step {
+                    tool: def.name,
+                    kind: def.kind,
+                    host,
+                    plan,
+                })
+            });
+            match step {
+                Ok(s) => steps.push(s),
+                Err(e) => {
+                    return ToolResult::error(format!("step {}: {e}; nothing ran", i + 1));
+                }
+            }
+        }
+
+        let mut aliases: Vec<&str> = Vec::new();
+        for s in &steps {
+            if !aliases.contains(&s.host.alias.as_str()) {
+                aliases.push(&s.host.alias);
+            }
+        }
+        let summary = steps
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let what = detail(s.tool, &s.plan);
+                let what = match s.tool {
+                    "write_file" | "read_file" => format!("{} {what}", s.tool),
+                    _ => what,
+                };
+                format!("{}. [{}] {what}", i + 1, s.host.alias)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut entry = Activity::new(caller, &aliases.join(", "), "run_plan");
+        entry.detail.clone_from(&summary);
+        entry.reason = Some(reason);
+
+        let stop = self.stop_signal(&caller.id);
+        tokio::pin!(stop);
+        let mut ask = false;
+        for (i, s) in steps.iter().enumerate() {
+            match self.decide(&caller.id, &s.host, s.kind, &s.plan).0 {
+                Decision::Allow => {}
+                Decision::Ask => ask = true,
+                Decision::Deny(why) => {
+                    entry.denied("policy", &why);
+                    self.backend.activity(&entry);
+                    return ToolResult::error(format!(
+                        "denied: step {}: {why}. Nothing ran.",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        let decided_by = if ask {
+            entry.status = Status::WaitingApproval;
+            self.backend.activity(&entry);
+            let request = self.plan_request(&entry, &steps, summary).await;
+            let answer = tokio::select! {
+                a = self.backend.approve(request) => a,
+                () = &mut stop => Approval::Denied(STOPPED.into()),
+            };
+            if let Approval::Denied(why) = answer {
+                entry.denied(denied_by(&why), &why);
+                self.backend.activity(&entry);
+                return ToolResult::error(format!(
+                    "the user did not approve this plan ({why}). Nothing ran. Do not retry it \
+                     unchanged; explain what you wanted to do or ask how to proceed."
+                ));
+            }
+            "user"
+        } else {
+            "policy"
+        };
+        entry.status = Status::Running;
+        entry.decided_by = Some(decided_by.into());
+        self.backend.activity(&entry);
+
+        let started = Instant::now();
+        let total = steps.len();
+        let mut text = String::new();
+        let mut log = String::new();
+        let mut failed = None;
+        for (i, s) in steps.iter().enumerate() {
+            let n = i + 1;
+            let mut step = Activity::new(caller, &s.host.alias, s.tool);
+            step.host_id = Some(s.host.id.clone());
+            step.detail = detail(s.tool, &s.plan);
+            step.reason.clone_from(&entry.reason);
+            step.decided_by = Some(decided_by.into());
+            // The user may have pressed the kill switch, removed the host or
+            // tightened its access while earlier steps ran.
+            let stopped = tokio::select! {
+                biased;
+                () = &mut stop => true,
+                () = std::future::ready(()) => false,
+            };
+            let refused = if stopped {
+                Some(STOPPED.to_owned())
+            } else {
+                match self.backend.hosts().into_iter().find(|h| h.id == s.host.id) {
+                    None => Some("the host was removed".into()),
+                    Some(now) => match self.decide(&caller.id, &now, s.kind, &s.plan).0 {
+                        Decision::Deny(why) => Some(why),
+                        Decision::Ask if !ask => Some("this now needs the user's approval".into()),
+                        _ => None,
+                    },
+                }
+            };
+            let (result, ok) = if let Some(why) = refused {
+                step.denied(if stopped { "kill switch" } else { "policy" }, &why);
+                self.backend.activity(&step);
+                (ToolResult::error(format!("denied: {why}")), false)
+            } else {
+                self.backend.activity(&step);
+                self.execute(
+                    &s.host,
+                    &s.plan,
+                    s.plan.command.clone(),
+                    &mut step,
+                    stop.as_mut(),
+                )
+                .await
+            };
+            entry.redacted += step.redacted;
+            text.push_str(&format!(
+                "\n\n## Step {n}/{total}: {}\n{}",
+                s.tool, result.text
+            ));
+            log.push_str(&format!(
+                "{n}. {}\n",
+                match (&step.error, step.exit_status) {
+                    (Some(e), _) => e.clone(),
+                    (None, Some(code)) => format!("exit {code}"),
+                    (None, None) => "no exit status".into(),
+                }
+            ));
+            if !ok {
+                failed = Some((n, step));
+                break;
+            }
+        }
+        entry.duration_ms = Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        entry.output = Some(log.trim_end().to_owned());
+        let head = match failed {
+            None => {
+                entry.status = Status::Done;
+                entry.exit_status = Some(0);
+                format!("All {total} steps succeeded.")
+            }
+            Some((n, step)) => {
+                entry.status = if step.status == Status::Done {
+                    Status::Done
+                } else {
+                    Status::Failed
+                };
+                entry.exit_status = step.exit_status;
+                entry.error = Some(format!("stopped at step {n} of {total}"));
+                let rest = match total - n {
+                    0 => "It was the last step".to_owned(),
+                    1 => format!("Step {total} did not run"),
+                    _ => format!("Steps {}-{total} did not run", n + 1),
+                };
+                format!(
+                    "Step {n} of {total} failed. {rest}; earlier steps stay in effect. Look at the \
+                     output before you plan the next steps."
+                )
+            }
+        };
+        self.backend.activity(&entry);
+        ToolResult {
+            is_error: entry.status == Status::Failed,
+            text: format!("{head}{text}"),
+        }
+    }
+
+    async fn plan_request(
+        &self,
+        entry: &Activity,
+        steps: &[Step],
+        summary: String,
+    ) -> ApprovalRequest {
+        // What earlier steps leave in a file, so a second change to it is
+        // compared with that and not with what is on the server now.
+        let mut written: HashMap<(&str, &str), &str> = HashMap::new();
+        let mut shown = Vec::with_capacity(steps.len());
+        for s in steps {
+            let write = match &s.plan.write {
+                Some((path, new)) => {
+                    let earlier = written.insert((&s.host.id, path), new);
+                    Some(match earlier {
+                        Some(old) => WriteDiff {
+                            path: path.clone(),
+                            old: Some(old.to_owned()),
+                            new: new.clone(),
+                            old_truncated: false,
+                        },
+                        None => self.write_diff(&s.host, &s.plan, path, new).await,
+                    })
+                }
+                None => None,
+            };
+            shown.push(PlanStep {
+                tool: s.tool.to_owned(),
+                host_alias: s.host.alias.clone(),
+                command: if s.tool == "read_file" {
+                    s.plan.subject.clone()
+                } else {
+                    s.plan.command.clone()
+                },
+                risk: risk_text(&s.plan.risk),
+                write,
+                as_root: s.plan.as_root,
+            });
+        }
+        let mut risks: Vec<String> = shown.iter().filter_map(|s| s.risk.clone()).collect();
+        risks.dedup();
+        ApprovalRequest {
+            id: entry.id.clone(),
+            agent: entry.agent.clone(),
+            agent_id: entry.agent_id.clone(),
+            host_id: steps.first().map(|s| s.host.id.clone()).unwrap_or_default(),
+            host_alias: entry.host.clone().unwrap_or_default(),
+            tool: entry.tool.clone(),
+            reason: entry.reason.clone(),
+            command: summary,
+            editable: false,
+            risk: if risks.len() > 1 {
+                Some("several steps are risky".into())
+            } else {
+                risks.pop()
+            },
+            write: None,
+            upload: None,
+            read_path: None,
+            as_root: shown.iter().any(|s| s.as_root),
+            rememberable: false,
+            steps: shown,
+        }
+    }
+
+    /// Runs a command of the user's own, outside any agent's call.
+    async fn run_for_user(
+        &self,
+        host: &HostInfo,
+        as_root: bool,
+        command: &str,
+    ) -> Result<ExecOutput, String> {
+        let root = as_root && !host.is_root;
+        let password = root && host.sudo_password();
+        let command = if root {
+            tools::root_command(command, password)
+        } else {
+            command.to_owned()
+        };
+        let run = self.backend.exec(
+            &host.id,
+            command,
+            None,
+            password,
+            undo::PREVIEW_BYTES + 1024,
+        );
+        tokio::time::timeout(tools::DEFAULT_TIMEOUT, run)
+            .await
+            .unwrap_or_else(|_| {
+                Err(format!(
+                    "timed out after {}s",
+                    tools::DEFAULT_TIMEOUT.as_secs()
+                ))
+            })
+    }
+
+    fn host_by_id(&self, id: &str) -> Result<HostInfo, String> {
+        self.backend
+            .hosts()
+            .into_iter()
+            .find(|h| h.id == id)
+            .ok_or_else(|| "the host was removed".to_owned())
+    }
+
+    async fn version(
+        &self,
+        host: &HostInfo,
+        as_root: bool,
+        path: &str,
+    ) -> Result<Option<Version>, String> {
+        let command = undo::version_command(path);
+        undo::parse_version(&self.run_for_user(host, as_root, &command).await?)
+    }
+
+    /// What undoing a change would do, for the user to look at.
+    pub async fn undo_preview(&self, host_id: &str, undo: &Undo) -> Result<UndoPreview, String> {
+        let host = self.host_by_id(host_id)?;
+        let current = self.version(&host, undo.as_root, &undo.path).await?;
+        let previous = match &undo.backup {
+            Some(b) => Some(
+                self.version(&host, undo.as_root, b)
+                    .await?
+                    .ok_or("the backup is no longer on the server")?,
+            ),
+            None => None,
+        };
+        Ok(UndoPreview {
+            path: undo.path.clone(),
+            changed_since: current.as_ref().map(|v| &v.sha256) != undo.sha256.as_ref(),
+            current,
+            previous,
+        })
+    }
+
+    /// Takes a change back for the user. `expected` is the hash of the file
+    /// they were shown; if it is something else by now, nothing happens.
+    pub async fn undo(
+        &self,
+        host_id: &str,
+        undo: &Undo,
+        expected: Option<&str>,
+    ) -> Result<(), String> {
+        let host = self.host_by_id(host_id)?;
+        let user = Caller {
+            id: USER.into(),
+            name: "You".into(),
+        };
+        let mut entry = Activity::new(&user, &host.alias, "undo");
+        entry.host_id = Some(host.id.clone());
+        entry.detail.clone_from(&undo.path);
+        if undo.as_root && !host.is_root {
+            entry.detail.insert_str(0, "(root) ");
+        }
+        entry.decided_by = Some("user".into());
+        self.backend.activity(&entry);
+        let started = Instant::now();
+        let restored = match &undo.backup {
+            Some(b) => self.version(&host, undo.as_root, b).await,
+            None => Ok(None),
+        };
+        let command = undo::undo_command(undo, expected);
+        let result = match restored {
+            Ok(None) if undo.backup.is_some() => {
+                Err("the backup is no longer on the server".to_owned())
+            }
+            Err(e) => Err(e),
+            Ok(restored) => match self.run_for_user(&host, undo.as_root, &command).await {
+                Err(e) => Err(e),
+                Ok(out) => {
+                    entry.exit_status = out.exit_status;
+                    match undo::failure(&out) {
+                        Some(why) => Err(why),
+                        None => {
+                            entry.undo = Some(Undo {
+                                path: undo.path.clone(),
+                                backup: undo::backup_in(&out.stdout, &undo.path),
+                                sha256: restored.map(|v| v.sha256),
+                                as_root: undo.as_root,
+                            });
+                            Ok(())
+                        }
+                    }
+                }
+            },
+        };
+        entry.duration_ms = Some(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        entry.status = match &result {
+            Ok(()) => Status::Done,
+            Err(e) => {
+                entry.error = Some(e.clone());
+                Status::Failed
+            }
+        };
         self.backend.activity(&entry);
         result
+    }
+
+    /// Compares the file as it is now with what the agent wants to write.
+    async fn write_diff(&self, host: &HostInfo, plan: &Plan, path: &str, new: &str) -> WriteDiff {
+        let command = tools::read_file_command(path);
+        let root = plan.as_root;
+        let password = root && host.sudo_password();
+        let command = if root {
+            tools::root_command(&command, password)
+        } else {
+            command
+        };
+        let read = self
+            .backend
+            .exec(&host.id, command, None, password, MAX_OUTPUT * 4);
+        let (old, old_truncated) = match tokio::time::timeout(tools::DEFAULT_TIMEOUT, read).await {
+            Ok(Ok(out)) if out.exit_status == Some(0) => (Some(out.stdout), out.truncated),
+            Ok(Ok(out)) if out.exit_status == Some(MISSING_FILE_STATUS) => (None, false),
+            _ => (None, true),
+        };
+        WriteDiff {
+            path: path.to_owned(),
+            old,
+            new: new.to_owned(),
+            old_truncated,
+        }
     }
 
     async fn approval_request(
@@ -682,34 +1282,7 @@ impl<B: Backend> Gateway<B> {
         plan: &Plan,
     ) -> ApprovalRequest {
         let write = match &plan.write {
-            Some((path, new)) => {
-                let command = tools::read_file_command(path);
-                let read = if plan.as_root {
-                    self.backend.exec(
-                        &host.id,
-                        tools::root_command(&command, host.sudo_password()),
-                        None,
-                        host.sudo_password(),
-                        MAX_OUTPUT * 4,
-                    )
-                } else {
-                    self.backend
-                        .exec(&host.id, command, None, false, MAX_OUTPUT * 4)
-                };
-                let (old, old_truncated) = match tokio::time::timeout(tools::DEFAULT_TIMEOUT, read)
-                    .await
-                {
-                    Ok(Ok(out)) if out.exit_status == Some(0) => (Some(out.stdout), out.truncated),
-                    Ok(Ok(out)) if out.exit_status == Some(MISSING_FILE_STATUS) => (None, false),
-                    _ => (None, true),
-                };
-                Some(WriteDiff {
-                    path: path.clone(),
-                    old,
-                    new: new.clone(),
-                    old_truncated,
-                })
-            }
+            Some((path, new)) => Some(self.write_diff(host, plan, path, new).await),
             None => None,
         };
         ApprovalRequest {
@@ -725,13 +1298,45 @@ impl<B: Backend> Gateway<B> {
             reason: plan.reason.clone(),
             editable: entry.tool == "run_command",
             command: plan.command.clone(),
-            risk: match &plan.risk {
-                Risk::Dangerous(why) => Some(why.clone()),
-                _ => None,
-            },
+            risk: risk_text(&plan.risk),
             write,
+            rememberable: false,
+            steps: Vec::new(),
         }
     }
+}
+
+fn risk_text(risk: &Risk) -> Option<String> {
+    match risk {
+        Risk::Dangerous(why) => Some(why.clone()),
+        _ => None,
+    }
+}
+
+/// How to take back what a file tool did. A write that failed half way can
+/// be undone too, as long as it made a backup.
+fn undo_of(plan: &Plan, out: &ExecOutput) -> Option<Undo> {
+    let path = match (&plan.write, &plan.upload) {
+        (Some((path, _)), _) => path,
+        (_, Some(up)) => &up.path,
+        _ => return None,
+    };
+    let backup = undo::backup_in(&out.stdout, path);
+    if backup.is_none() && out.exit_status != Some(0) {
+        return None;
+    }
+    let data = plan.stdin.as_deref().unwrap_or_default();
+    Some(Undo {
+        path: path.clone(),
+        backup,
+        sha256: Some(
+            Sha256::digest(data)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        ),
+        as_root: plan.as_root,
+    })
 }
 
 #[cfg(test)]
@@ -788,6 +1393,26 @@ pub(crate) mod tests {
                 return Ok(ExecOutput {
                     stderr: "sudo: a terminal is required to read the password".into(),
                     exit_status: Some(1),
+                    ..Default::default()
+                });
+            }
+            if command.starts_with("env") {
+                return Ok(ExecOutput {
+                    stdout: "DB_PASSWORD=hunter2\nLANG=C".into(),
+                    exit_status: Some(0),
+                    ..Default::default()
+                });
+            }
+            if command.starts_with("false") {
+                return Ok(ExecOutput {
+                    exit_status: Some(1),
+                    ..Default::default()
+                });
+            }
+            if command.contains("; cat > ") {
+                return Ok(ExecOutput {
+                    stdout: "backup: /srv/a.termly-bak-1\nwrote 4 bytes".into(),
+                    exit_status: Some(0),
                     ..Default::default()
                 });
             }
@@ -892,6 +1517,7 @@ pub(crate) mod tests {
             scope: crate::policy::RuleScope::All,
             pattern: "tunnel *".into(),
             action: crate::policy::RuleAction::Allow,
+            exact: false,
         }]);
         let open =
             json!({ "host": "web", "target_port": 5432, "local_port": 15432, "reason": "r" });
@@ -1112,12 +1738,14 @@ pub(crate) mod tests {
                 scope: RuleScope::Tag { tag: "prod".into() },
                 pattern: "systemctl restart app".into(),
                 action: RuleAction::Allow,
+                exact: false,
             },
             UserRule {
                 id: "2".into(),
                 scope: RuleScope::Host { id: "id-1".into() },
                 pattern: "/var/log/*".into(),
                 action: RuleAction::Deny,
+                exact: false,
             },
         ]);
         let r = gw
@@ -1287,5 +1915,199 @@ pub(crate) mod tests {
         assert!(mock.asked.lock().unwrap().is_empty());
         let r = gw.call("a", "list_hosts", &Map::new()).await;
         assert!(r.text.contains("sudo password saved"), "{}", r.text);
+    }
+
+    fn approve_all() -> Option<Approval> {
+        Some(Approval::Approved { command: None })
+    }
+
+    fn run(command: &str) -> Map<String, Value> {
+        args(json!({ "host": "web", "command": command, "reason": "r" }))
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn secrets_are_hidden_from_the_agent_and_the_log() {
+        let (gw, mock) = gateway(PermissionLevel::Auto, None);
+        let r = gw.call("a", "run_command", &run("env")).await;
+        assert!(!r.text.contains("hunter2"), "{}", r.text);
+        assert!(
+            r.text.contains("DB_PASSWORD=[REDACTED]") && r.text.contains("LANG=C"),
+            "{}",
+            r.text
+        );
+        let last = mock.log.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last.redacted, 1);
+        assert!(!last.output.unwrap().contains("hunter2"));
+        // Writing the marker back would destroy the real value.
+        let w =
+            json!({ "host": "web", "path": "/srv/.env", "content": "A=[REDACTED]", "reason": "r" });
+        let r = gw.call("a", "write_file", &args(w)).await;
+        assert!(r.is_error && r.text.contains("hid from you"), "{}", r.text);
+        assert_eq!(mock.ran.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn grants_cover_one_command_of_one_agent() {
+        let (gw, mock) = gateway(PermissionLevel::Ask, approve_all());
+        let asked = || mock.asked.lock().unwrap().len();
+        gw.call("a", "run_command", &run("ls | head")).await;
+        assert!(mock.asked.lock().unwrap()[0].rememberable);
+        gw.grant("a", "id-1", "ls | head");
+        gw.call("a", "run_command", &run("ls | head")).await;
+        assert_eq!(asked(), 1);
+        gw.call("a", "run_command", &run("ls | tail")).await;
+        gw.call("b", "run_command", &run("ls | head")).await;
+        assert_eq!(asked(), 3);
+
+        // Risky and root commands ask every time, whatever was granted.
+        gw.grant("a", "id-1", "rm x");
+        gw.call("a", "run_command", &run("rm x")).await;
+        assert_eq!(asked(), 4);
+        assert!(!mock.asked.lock().unwrap()[3].rememberable);
+        not_root(&mock, SudoMode::NoPassword);
+        let mut root = run("ls | head");
+        root.insert("as_root".into(), json!(true));
+        gw.call("a", "run_command", &root).await;
+        assert_eq!(asked(), 5);
+        assert!(!mock.asked.lock().unwrap()[4].rememberable);
+
+        *mock.permission.lock().unwrap() = Some(PermissionLevel::ReadOnly);
+        assert!(
+            gw.call("a", "run_command", &run("ls | head"))
+                .await
+                .is_error
+        );
+        *mock.permission.lock().unwrap() = Some(PermissionLevel::Ask);
+        gw.kill_agent("a");
+        assert!(gw.grants().is_empty());
+        gw.call("a", "run_command", &run("ls | head")).await;
+        assert_eq!(asked(), 6);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_users_ask_rule_cannot_be_answered_for_later() {
+        use crate::policy::{RuleAction, RuleScope};
+        let (gw, mock) = gateway(PermissionLevel::Auto, approve_all());
+        gw.set_rules(vec![UserRule {
+            id: "1".into(),
+            scope: RuleScope::All,
+            pattern: "ls*".into(),
+            action: RuleAction::Ask,
+            exact: false,
+        }]);
+        gw.grant("a", "id-1", "ls");
+        gw.call("a", "run_command", &run("ls")).await;
+        let asked = mock.asked.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(!asked[0].rememberable);
+    }
+
+    fn plan_of(commands: &[&str]) -> Map<String, Value> {
+        let steps: Vec<Value> = commands
+            .iter()
+            .map(|c| json!({ "tool": "run_command", "arguments": { "host": "web", "command": c } }))
+            .collect();
+        args(json!({ "reason": "why", "steps": steps }))
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_plan_asks_once_and_stops_at_the_first_failure() {
+        let (gw, mock) = gateway(PermissionLevel::Ask, approve_all());
+        let r = gw.call("a", "run_plan", &plan_of(&["one", "rm two"])).await;
+        assert!(!r.is_error && r.text.contains("All 2 steps"), "{}", r.text);
+        {
+            let asked = mock.asked.lock().unwrap();
+            assert_eq!(asked.len(), 1);
+            assert_eq!(asked[0].steps.len(), 2);
+            assert!(asked[0].steps[0].risk.is_none() && asked[0].steps[1].risk.is_some());
+            assert!(asked[0].risk.is_some() && !asked[0].editable && !asked[0].rememberable);
+            assert_eq!(asked[0].command, "1. [web] one\n2. [web] rm two");
+        }
+        assert_eq!(*mock.ran.lock().unwrap(), ["one", "rm two"]);
+
+        mock.ran.lock().unwrap().clear();
+        let r = gw
+            .call("a", "run_plan", &plan_of(&["one", "false", "three"]))
+            .await;
+        assert!(r.text.contains("Step 2 of 3 failed"), "{}", r.text);
+        assert!(r.text.contains("Step 3 did not run"), "{}", r.text);
+        assert_eq!(*mock.ran.lock().unwrap(), ["one", "false"]);
+        let last = mock.log.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last.tool, "run_plan");
+        assert_eq!(last.output.as_deref(), Some("1. exit 0\n2. exit 1"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_plan_with_a_refused_step_does_not_start() {
+        let (gw, mock) = gateway(PermissionLevel::Auto, approve_all());
+        let r = gw
+            .call("a", "run_plan", &plan_of(&["one", "rm -rf /"]))
+            .await;
+        assert!(r.is_error && r.text.contains("step 2"), "{}", r.text);
+        let nested = json!({ "reason": "r", "steps": [
+            { "tool": "run_plan", "arguments": {} },
+            { "tool": "open_tunnel", "arguments": { "host": "web" } },
+        ] });
+        assert!(gw.call("a", "run_plan", &args(nested)).await.is_error);
+        assert!(gw.call("a", "run_plan", &plan_of(&["one"])).await.is_error);
+        assert!(mock.asked.lock().unwrap().is_empty());
+        *mock.answer.lock().unwrap() = Some(Approval::Denied("no".into()));
+        let r = gw.call("a", "run_plan", &plan_of(&["one", "rm x"])).await;
+        assert!(r.is_error && r.text.contains("did not approve"));
+        assert!(mock.ran.lock().unwrap().is_empty());
+        // Nothing to ask about on an auto host.
+        let r = gw.call("a", "run_plan", &plan_of(&["one", "two"])).await;
+        assert!(!r.is_error, "{}", r.text);
+        assert_eq!(mock.asked.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn plan_steps_count_towards_the_rate_limit() {
+        let (gw, _) = gateway(PermissionLevel::Auto, None);
+        let ten = plan_of(&["x"; 10]);
+        for _ in 0..RATE_LIMIT / 10 {
+            assert!(!gw.call("a", "run_plan", &ten).await.is_error);
+        }
+        let r = gw.call("a", "list_hosts", &Map::new()).await;
+        assert!(r.text.contains("rate limit"), "{}", r.text);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_kill_switch_stops_a_plan() {
+        let (gw, mock) = gateway(PermissionLevel::Auto, None);
+        *mock.hang.lock().unwrap() = true;
+        let gw = Arc::new(gw);
+        let call = {
+            let gw = gw.clone();
+            tokio::spawn(async move { gw.call("a", "run_plan", &plan_of(&["one", "two"])).await })
+        };
+        while mock.ran.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        gw.kill_all();
+        let r = call.await.unwrap();
+        assert!(r.is_error && r.text.contains("kill switch"), "{}", r.text);
+        assert_eq!(*mock.ran.lock().unwrap(), ["one"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn file_changes_in_a_plan_build_on_each_other_and_can_be_undone() {
+        let (gw, mock) = gateway(PermissionLevel::Ask, approve_all());
+        let write = |content: &str| {
+            json!({ "tool": "write_file",
+                    "arguments": { "host": "web", "path": "/srv/a", "content": content } })
+        };
+        let plan = json!({ "reason": "r", "steps": [write("one\n"), write("two\n")] });
+        let r = gw.call("a", "run_plan", &args(plan)).await;
+        assert!(!r.is_error, "{}", r.text);
+        let asked = mock.asked.lock().unwrap();
+        let old = |i: usize| asked[0].steps[i].write.as_ref().unwrap().old.clone();
+        assert_eq!(old(0).as_deref(), Some("old\n"));
+        assert_eq!(old(1).as_deref(), Some("one\n"));
+        let log = mock.log.lock().unwrap();
+        let undo = log.iter().rev().find_map(|a| a.undo.clone()).unwrap();
+        assert_eq!(undo.path, "/srv/a");
+        assert_eq!(undo.backup.as_deref(), Some("/srv/a.termly-bak-1"));
+        assert_eq!(undo.sha256.map(|s| s.len()), Some(64));
     }
 }

@@ -18,12 +18,14 @@ import {
 import { useHosts } from "@/lib/hosts";
 import {
   useMcp,
+  type AgentToken,
+  type Grant,
   type RuleAction,
   type RuleScope,
   type UserRule,
 } from "@/lib/mcp";
 import { cn } from "@/lib/utils";
-import { tr, trError, trRich, type TextKey } from "@/lib/i18n";
+import { dateLocale, tr, trError, trRich, type TextKey } from "@/lib/i18n";
 
 const ACTIONS: { value: RuleAction; label: TextKey }[] = [
   { value: "ask", label: "Always ask" },
@@ -54,7 +56,15 @@ function parseScope(key: string): RuleScope {
 
 const SPECIFICITY = { host: 0, tag: 1, all: 2 } as const;
 
-export function AgentRules({ rules }: { rules: UserRule[] }) {
+export function AgentRules({
+  rules,
+  grants,
+  agents,
+}: {
+  rules: UserRule[];
+  grants: Grant[];
+  agents: AgentToken[];
+}) {
   const hosts = useHosts((s) => s.hosts);
   const tags = useMemo(
     () =>
@@ -85,6 +95,14 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const revoke = async (id: string) => {
+    try {
+      await useMcp.getState().revokeGrant(id);
+    } catch (e) {
+      toast.error(trError(e));
     }
   };
 
@@ -126,9 +144,23 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
               <Badge variant="outline" className="max-w-32 shrink-0 truncate">
                 {scopeLabel(r.scope)}
               </Badge>
-              <code className="min-w-0 flex-1 truncate font-mono text-[12px]">
+              <code
+                className="min-w-0 flex-1 truncate font-mono text-[12px]"
+                title={r.pattern}
+              >
                 {r.pattern}
               </code>
+              {r.exact && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0"
+                  title={tr(
+                    "Only this exact command. Risky commands still ask.",
+                  )}
+                >
+                  {tr("exact")}
+                </Badge>
+              )}
               <Badge variant={ACTION_BADGE[r.action]} className="shrink-0">
                 {actions.find((a) => a.value === r.action)?.label}
               </Badge>
@@ -148,6 +180,47 @@ export function AgentRules({ rules }: { rules: UserRule[] }) {
         <p className="rounded-lg border border-dashed px-3 py-3 text-center text-xs text-muted-foreground">
           {tr("No rules yet. Each host's access level decides.")}
         </p>
+      )}
+
+      {grants.length > 0 && (
+        <div>
+          <Label>{tr("Allowed for a while")}</Label>
+          <ul className="mt-1.5 divide-y rounded-lg border">
+            {grants.map((g) => (
+              <li
+                key={g.id}
+                className="flex items-center gap-2 px-3 py-1.5 text-[13px]"
+              >
+                <Badge variant="outline" className="max-w-32 shrink-0 truncate">
+                  {scopeLabel({ kind: "host", id: g.hostId })}
+                </Badge>
+                <code
+                  className="min-w-0 flex-1 truncate font-mono text-[12px]"
+                  title={g.command}
+                >
+                  {g.command}
+                </code>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {tr("{agent}, until {time}", {
+                    agent: agents.find((a) => a.id === g.agentId)?.name ?? "?",
+                    time: new Date(g.expires).toLocaleTimeString(dateLocale(), {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }),
+                  })}
+                </span>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={tr("Take back")}
+                  onClick={() => void revoke(g.id)}
+                >
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <form

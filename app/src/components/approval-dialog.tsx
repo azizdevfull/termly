@@ -3,9 +3,12 @@ import { diffLines } from "diff";
 import {
   Cable,
   Check,
+  ChevronDown,
+  Clock,
   FileText,
   Laptop,
   ShieldAlert,
+  ShieldCheck,
   TriangleAlert,
   Upload,
   X,
@@ -22,7 +25,21 @@ import {
 } from "@/components/ui/dialog";
 import { Badge, Kbd } from "@/components/ui/misc";
 import { Textarea } from "@/components/ui/input";
-import { toolLabel, useMcp, type ApprovalRequest } from "@/lib/mcp";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/menu";
+import {
+  toolLabel,
+  useMcp,
+  type ApprovalRequest,
+  type PlanStep,
+  type Remember,
+  type WriteDiff,
+} from "@/lib/mcp";
 import { cn } from "@/lib/utils";
 import { tr, trError, trRich } from "@/lib/i18n";
 
@@ -57,6 +74,23 @@ async function answer(id: string, approved: boolean, command?: string) {
     await useMcp.getState().respond(id, approved, command);
   } catch (e) {
     toast.error(trError(e));
+  }
+}
+
+async function approveAndRemember(r: ApprovalRequest, how: Remember) {
+  try {
+    await useMcp.getState().approveAndRemember(r.id, how);
+    toast.success(
+      how === "hour"
+        ? tr("{agent} may run this on {host} for 1 hour", {
+            agent: r.agent,
+            host: r.hostAlias,
+          })
+        : tr("Agents may always run this on {host}", { host: r.hostAlias }),
+      { description: tr("Take it back in AI agents → Rules.") },
+    );
+  } catch (e) {
+    toast.error(tr("Could not save the rule"), { description: trError(e) });
   }
 }
 
@@ -126,7 +160,9 @@ function ApprovalBody({
           </p>
         </div>
 
-        {r.upload ? (
+        {r.steps.length > 0 ? (
+          <PlanView steps={r.steps} />
+        ) : r.upload ? (
           <UploadView upload={r.upload} />
         ) : r.readPath ? (
           <div>
@@ -139,7 +175,7 @@ function ApprovalBody({
             </p>
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
               {tr(
-                "Its content goes to the agent and the AI provider behind it.",
+                "Its content goes to the agent and the AI provider behind it. Values that look like secrets are hidden, but Termly may miss some.",
               )}
             </p>
           </div>
@@ -160,25 +196,7 @@ function ApprovalBody({
           </div>
         ) : r.write ? (
           <div>
-            <p className="mb-1 text-xs font-medium text-muted-foreground">
-              {trRich(
-                r.write.old === null && !r.write.oldTruncated
-                  ? "New file {path}"
-                  : "Changes to {path}",
-                {
-                  path: (
-                    <span className="font-mono text-foreground">
-                      {r.write.path}
-                    </span>
-                  ),
-                },
-              )}
-            </p>
-            <DiffView
-              before={r.write.old ?? ""}
-              after={r.write.new}
-              partial={r.write.oldTruncated}
-            />
+            <WriteView write={r.write} />
             <p className="mt-1.5 text-[11.5px] text-muted-foreground">
               {tr("The current file is kept as a .termly-bak copy next to it.")}
             </p>
@@ -237,12 +255,111 @@ function ApprovalBody({
         >
           <Check /> {edited ? tr("Run my version") : tr("Approve")}
         </Button>
+        {r.rememberable && !edited && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={tr("More ways to approve")}
+              >
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>
+                {tr("This exact command on {host}", { host: r.hostAlias })}
+              </DropdownMenuLabel>
+              <DropdownMenuItem
+                onSelect={() => void approveAndRemember(r, "hour")}
+              >
+                <Clock /> {tr("Allow for 1 hour, this agent")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => void approveAndRemember(r, "always")}
+              >
+                <ShieldCheck /> {tr("Always allow, all agents")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </DialogFooter>
     </div>
   );
 }
 
-function formatBytes(n: number) {
+function WriteView({ write: w }: { write: WriteDiff }) {
+  return (
+    <>
+      <p className="mb-1 text-xs font-medium text-muted-foreground">
+        {trRich(
+          w.old === null && !w.oldTruncated
+            ? "New file {path}"
+            : "Changes to {path}",
+          {
+            path: <span className="font-mono text-foreground">{w.path}</span>,
+          },
+        )}
+      </p>
+      <DiffView before={w.old ?? ""} after={w.new} partial={w.oldTruncated} />
+    </>
+  );
+}
+
+function PlanView({ steps }: { steps: PlanStep[] }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-muted-foreground">
+        {tr("{n} steps, one after another", { n: steps.length })}
+      </p>
+      <ol className="space-y-2">
+        {steps.map((s, i) => (
+          <li
+            key={i}
+            className={cn(
+              "rounded-lg border px-3 py-2",
+              s.risk && "border-destructive/40",
+            )}
+          >
+            <p className="mb-1.5 flex flex-wrap items-center gap-2 text-[13px] font-medium">
+              <span className="text-muted-foreground tabular-nums">
+                {i + 1}.
+              </span>
+              {toolLabel(s.tool)}
+              <Badge variant="outline" className="font-mono">
+                {s.hostAlias}
+              </Badge>
+              {s.asRoot && (
+                <Badge variant="warning" title={tr("Runs through sudo")}>
+                  {tr("as root")}
+                </Badge>
+              )}
+              {s.risk && (
+                <span className="flex items-center gap-1 text-xs font-normal text-destructive">
+                  <TriangleAlert className="size-3.5" /> {trError(s.risk)}
+                </span>
+              )}
+            </p>
+            {s.write ? (
+              <WriteView write={s.write} />
+            ) : (
+              <pre className="max-h-48 overflow-auto rounded-md bg-muted/40 px-2 py-1.5 font-mono text-[12px] break-all whitespace-pre-wrap">
+                {s.command}
+              </pre>
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+        {tr(
+          "Approving runs all of them without asking again. Termly stops at the first step that fails; earlier steps stay in effect.",
+        )}
+      </p>
+    </div>
+  );
+}
+
+export function formatBytes(n: number) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${(n / 1024 / 1024).toFixed(1)} MiB`;

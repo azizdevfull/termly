@@ -1,7 +1,8 @@
-import { Check, Minus, Plus } from "lucide-react";
+import { Check, Keyboard, Minus, Plus } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
+import { openShortcuts } from "@/components/shortcuts-dialog";
 import { TelegramSettings } from "@/components/telegram-settings";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
@@ -144,6 +145,27 @@ export function SettingsDialog() {
               />
             </section>
           </div>
+
+          <section className="flex items-center gap-3 border-t pt-4">
+            <div className="flex-1">
+              <Label>{tr("Shortcuts")}</Label>
+              <p className="text-[11.5px] text-muted-foreground">
+                {tr(
+                  "Choose your own keys for the terminal and the app, such as copy and paste.",
+                )}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                useSettingsDialog.setState({ open: false });
+                openShortcuts();
+              }}
+            >
+              <Keyboard /> {tr("Customize…")}
+            </Button>
+          </section>
 
           <section className="space-y-1 border-t pt-4">
             <Toggle

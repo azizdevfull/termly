@@ -2,6 +2,7 @@ import { Activity } from "lucide-react";
 import { PortsButton } from "@/components/ports-dialog";
 import { Tooltip } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
+import { useKeys } from "@/lib/shortcuts";
 import { useMcp } from "@/lib/mcp";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ export function StatusBar({ version }: { version: string | null }) {
         (a) => a.status === "running" || a.status === "waiting-approval",
       ).length,
   );
+  const activityKeys = useKeys("activity");
   return (
     <div className="flex h-6 shrink-0 items-center gap-3 border-t bg-rail px-3 text-[11.5px] text-muted-foreground">
       <span>
@@ -23,7 +25,7 @@ export function StatusBar({ version }: { version: string | null }) {
       </span>
       <span className="ml-auto" />
       <PortsButton />
-      <Tooltip content={tr("AI activity (Ctrl Shift A)")} side="top">
+      <Tooltip content={tr("AI activity")} shortcut={activityKeys} side="top">
         <button
           type="button"
           onClick={() => useMcp.getState().togglePanel()}

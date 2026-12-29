@@ -17,8 +17,8 @@ use termly_mcp::bridge::MAX_AGENTS;
 use termly_mcp::http::Running;
 use termly_mcp::policy::{MAX_RULES, RuleAction, RuleScope};
 use termly_mcp::{
-    Activity, AgentToken, Approval, ApprovalRequest, Backend, Caller, Gateway, Grant, HostInfo,
-    McpConfig, OpenTunnel, Status, TunnelSpec, Undo, UndoPreview, UserRule,
+    Activity, AgentToken, Approval, ApprovalRequest, Backend, Backups, Caller, Gateway, Grant,
+    HostInfo, McpConfig, OpenTunnel, Status, TunnelSpec, Undo, UndoPreview, UserRule,
 };
 use tokio::sync::oneshot;
 
@@ -357,6 +357,13 @@ impl Backend for AppBackend {
                 OpenError::Connect(outcome) => describe(&alias, outcome),
             })?;
         Ok(id)
+    }
+
+    fn download_dir(&self) -> Result<PathBuf, String> {
+        self.app
+            .path()
+            .download_dir()
+            .map_err(|e| format!("could not find the Downloads folder: {e}"))
     }
 
     fn tunnels(&self, agent_id: &str) -> Vec<OpenTunnel> {
@@ -858,6 +865,25 @@ pub async fn mcp_undo(
 ) -> Result<(), String> {
     let (host, undo) = undo_entry(&state, &id)?;
     state.gateway.undo(&host, &undo, expected.as_deref()).await
+}
+
+/// The `.termly-bak` copies on a host.
+#[tauri::command]
+pub async fn backups_list(state: State<'_, McpState>, host_id: String) -> Result<Backups, String> {
+    state.gateway.backups(&host_id).await
+}
+
+#[tauri::command]
+pub async fn backups_delete(
+    state: State<'_, McpState>,
+    host_id: String,
+    paths: Vec<String>,
+    as_root: bool,
+) -> Result<(), String> {
+    state
+        .gateway
+        .delete_backups(&host_id, &paths, as_root)
+        .await
 }
 
 /// Newest audit entries, oldest first.

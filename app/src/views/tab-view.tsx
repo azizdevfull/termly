@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { Radio, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/misc";
+import { useKeys } from "@/lib/shortcuts";
 import { useTabs, type SplitDir, type TerminalTab } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { TerminalView } from "@/views/terminal";
@@ -42,6 +43,7 @@ export function TabView({
   visible: boolean;
 }) {
   const multi = tab.panes.length > 1;
+  const broadcastKeys = useKeys("broadcast");
   return (
     <div className="flex h-full flex-col">
       {tab.broadcast && (
@@ -51,7 +53,8 @@ export function TabView({
             n: tab.panes.length,
           })}
           <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            {trRich("{keys} to stop", { keys: <Kbd>Ctrl Shift B</Kbd> })}
+            {broadcastKeys &&
+              trRich("{keys} to stop", { keys: <Kbd>{broadcastKeys}</Kbd> })}
           </span>
         </div>
       )}

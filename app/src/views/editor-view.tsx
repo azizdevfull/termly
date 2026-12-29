@@ -60,6 +60,7 @@ import { closeSftp, holdSftp } from "@/lib/files";
 import type { EditorTab } from "@/lib/tabs";
 import { useHosts } from "@/lib/hosts";
 import { useTerminalSettings } from "@/lib/terminal-settings";
+import { isAction, useKeys } from "@/lib/shortcuts";
 import { tr, trError } from "@/lib/i18n";
 
 /** Comparing larger texts line by line could freeze the window. */
@@ -383,6 +384,7 @@ export function EditorView({
     setWrap(!wrap);
   };
 
+  const saveKeys = useKeys("save");
   const Icon = tab.side === "local" ? Laptop : Server;
   const theirs = conflict?.current ?? null;
 
@@ -390,12 +392,7 @@ export function EditorView({
     <div
       className="flex h-full flex-col bg-background"
       onKeyDown={(e) => {
-        if (
-          (e.ctrlKey || e.metaKey) &&
-          !e.shiftKey &&
-          !e.altKey &&
-          e.key.toLowerCase() === "s"
-        ) {
+        if (isAction(e.nativeEvent, "save")) {
           e.preventDefault();
           if (!conflict) void save();
         }
@@ -453,7 +450,7 @@ export function EditorView({
               <RefreshCw />
             </Button>
           </Tooltip>
-          <Tooltip content={tr("Save")} shortcut="Ctrl S">
+          <Tooltip content={tr("Save")} shortcut={saveKeys}>
             <Button
               size="sm"
               className="h-6 px-2 text-xs"

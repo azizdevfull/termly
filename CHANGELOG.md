@@ -8,6 +8,15 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.18.0 — 2026-12-29
+
+### New
+
+- **Your own shortcuts.** Settings → Shortcuts changes the keys of the terminal and the app, copy and paste included. [try:shortcuts]
+- **Search in the terminal.** `Ctrl+F` finds text in the output, with match case and regular expressions. The key no longer reaches the server; if you use it in vim or the shell, choose another one in Shortcuts.
+- **Agents can download files.** With `download_file` an agent copies a file from a server into your Downloads folder. It always asks first and never replaces a file.
+- **Clean up old file copies.** Right-click a host and choose “Old file copies…” to see the `.termly-bak` copies left by file changes and delete the ones you pick.
+
 ## 0.17.0 — 2026-12-28
 
 ### New

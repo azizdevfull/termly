@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Loader2, Pencil, RotateCw, WifiOff, X } from "lucide-react";
+import { SEARCH_LIMIT, TerminalSearch } from "@/components/terminal-search";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { useHosts } from "@/lib/hosts";
@@ -16,6 +18,8 @@ import {
   writeSession,
   type OpenFailure,
 } from "@/lib/sessions";
+import { readClipboard } from "@/lib/clipboard";
+import { actionFor, comboOf } from "@/lib/shortcuts";
 import { useTabs } from "@/lib/tabs";
 import { useTerminalSettings } from "@/lib/terminal-settings";
 import { useScheme } from "@/lib/theme";
@@ -56,6 +60,12 @@ export function TerminalView({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const sessionRef = useRef<string | null>(null);
+  /** The open search bar; `request` grows when it is asked for again. */
+  const [search, setSearch] = useState<{
+    addon: SearchAddon;
+    request: number;
+    initial: string;
+  } | null>(null);
   /** Key the user approved for the next attempt, and whether it replaces one. */
   const acceptRef = useRef<{ fingerprint: string; replace: boolean }>(
     undefined,
@@ -91,10 +101,14 @@ export function TerminalView({
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 3,
       scrollback: 10000,
+      // Search marks its matches with decorations.
+      allowProposedApi: true,
       theme: colors,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const finder = new SearchAddon({ highlightLimit: SEARCH_LIMIT });
+    term.loadAddon(finder);
     term.open(el);
     try {
       const webgl = new WebglAddon();
@@ -107,20 +121,37 @@ export function TerminalView({
     termRef.current = term;
     fitRef.current = fit;
 
-    // Ctrl+C copies when text is selected, otherwise it interrupts as usual.
+    // Copy without Shift (Ctrl+C) copies when text is selected, otherwise the
+    // key goes to the server and interrupts as usual.
     term.attachCustomKeyEventHandler((e) => {
-      if (e.type !== "keydown" || !(e.ctrlKey || e.metaKey) || e.altKey)
-        return true;
-      const key = e.key.toLowerCase();
-      if (key === "c" && (e.shiftKey || term.hasSelection())) {
+      if (e.type !== "keydown") return true;
+      const combo = comboOf(e);
+      const action = combo && actionFor(combo);
+      if (action === "copy") {
         const text = term.getSelection();
+        if (!text && !e.shiftKey) return true;
         if (text) void navigator.clipboard.writeText(text).catch(() => {});
         if (!e.shiftKey) term.clearSelection();
-        return false;
+      } else if (action === "paste") {
+        void readClipboard().then((text) => {
+          if (text && termRef.current === term) term.paste(text);
+        });
+      } else if (action === "find") {
+        const selected = term.getSelection();
+        setSearch((s) => ({
+          addon: finder,
+          request: (s?.request ?? 0) + 1,
+          initial:
+            selected && !selected.includes("\n")
+              ? selected
+              : (s?.initial ?? ""),
+        }));
+      } else {
+        return true;
       }
-      // Ctrl+Shift+V reaches xterm as a paste event.
-      if (key === "v" && e.shiftKey) return false;
-      return true;
+      // Or the browser would paste a second time.
+      e.preventDefault();
+      return false;
     });
 
     const input = term.onData((data) => {
@@ -289,6 +320,15 @@ export function TerminalView({
     if (host) useHosts.getState().openEditor(host);
   };
 
+  // Remembers the text, so asking again finds it still there.
+  const keepSearch = (initial: string) =>
+    setSearch((s) => s && { ...s, initial });
+
+  const closeSearch = () => {
+    setSearch(null);
+    termRef.current?.focus();
+  };
+
   const closePane = () => useTabs.getState().closePane(tabId, paneId);
 
   return (
@@ -298,6 +338,15 @@ export function TerminalView({
       data-pane={paneId}
     >
       <div ref={box} className="absolute inset-0 py-2 pr-1 pl-3" />
+
+      {search && (
+        <TerminalSearch
+          key={search.request}
+          {...search}
+          onQuery={keepSearch}
+          onClose={closeSearch}
+        />
+      )}
 
       {phase.state === "connecting" && (
         <div className="pointer-events-none absolute top-3 right-4 flex items-center gap-2 rounded-md border bg-popover/90 px-2.5 py-1 text-xs text-muted-foreground shadow-sm">

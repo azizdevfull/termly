@@ -5,6 +5,7 @@ import { openSupport } from "@/components/support-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Kbd, Tooltip } from "@/components/ui/misc";
+import { useKeys } from "@/lib/shortcuts";
 import type { Theme } from "@/lib/theme";
 import { tr } from "@/lib/i18n";
 
@@ -15,6 +16,7 @@ export function TitleBar({
   theme: Theme;
   onToggleTheme: () => void;
 }) {
+  const paletteKeys = useKeys("palette");
   return (
     <div
       className="flex h-10 shrink-0 items-center gap-3 border-b bg-rail px-3"
@@ -31,7 +33,7 @@ export function TitleBar({
       >
         <Command className="size-3.5" />
         {tr("Search hosts and actions…")}
-        <Kbd className="ml-auto">Ctrl K</Kbd>
+        {paletteKeys && <Kbd className="ml-auto">{paletteKeys}</Kbd>}
       </button>
       <div className="flex items-center">
         <Tooltip

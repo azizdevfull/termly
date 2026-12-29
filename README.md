@@ -62,8 +62,8 @@ in between:
 Tools: `list_hosts`, `system_overview`, `disk_usage`, `processes`,
 `service_status`, `read_logs`, `read_file`, `network`, `http_check`,
 `docker_ps`, `docker_logs`, `list_tunnels` (read-only), and `run_command`, `write_file`,
-`upload_file`, `restart_service`, `docker_restart`, `run_plan`, `open_tunnel`,
-`close_tunnel` (change things).
+`upload_file`, `download_file`, `restart_service`, `docker_restart`, `run_plan`,
+`open_tunnel`, `close_tunnel` (change things or copy files).
 
 Changes on `ask` hosts wait for your approval; you can edit a command or see a
 diff first. Risky commands (`rm`, `reboot`, `kill`, firewall, `DROP TABLE`, …)
@@ -94,7 +94,12 @@ format, or one a command encodes first, gets through.
 **Undo.** Open a file change in the AI activity panel and choose **Undo…** to
 compare the file with its version before the change and restore it. A file that
 did not exist before is deleted. The version you replace is kept as a
-`.termly-bak` copy, so an undo can be undone as well.
+`.termly-bak` copy, so an undo can be undone as well. Right-click a host →
+**Old file copies…** to list these copies and delete the ones you pick.
+
+**Downloads.** `download_file` copies a file of up to 25 MiB from a server into
+your Downloads folder. It always asks, shows the size and where the file goes,
+and never replaces a file. The agent cannot choose another folder.
 
 **Tunnels.** `open_tunnel` forwards a port on this computer to a service the
 server can reach, so an agent can use, say, a database client that runs here.
@@ -105,7 +110,7 @@ approval is up (1 hour unless the agent asks otherwise, 8 at most), with **Stop 
 the agent is turned off or removed.
 
 **Root.** When the login user is not root, agents pass `as_root` to
-`run_command`, `read_file`, `write_file` or `upload_file`, and the Docker and
+`run_command`, `read_file`, `write_file`, `upload_file` or `download_file`, and the Docker and
 service tools use sudo by themselves. "Root commands (sudo)" in a host's
 settings says where sudo gets its password: nowhere (NOPASSWD only), the login
 password, or a separate sudo password in the OS keychain. Termly feeds it to
@@ -127,6 +132,13 @@ through Telegram's servers.
 **Touch ID / Windows Hello.** "Require Touch ID (Windows Hello) for saved
 passwords" in Settings asks you to confirm before Termly uses a saved password,
 key passphrase or sudo password; one confirmation lasts 15 minutes.
+
+## Shortcuts
+
+Settings → **Shortcuts** changes the keys of the terminal (copy, paste, find,
+font size) and of the app. `Ctrl+F` searches the terminal's output by default;
+keys used by Termly do not reach the server, so move it if you need `Ctrl+F` in
+vim.
 
 ## Port forwarding
 

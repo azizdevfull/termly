@@ -4,7 +4,9 @@
 //! (and a stdio bridge). Every call goes through the policy engine; agents
 //! see host aliases only and never receive addresses or credentials.
 
+pub mod backups;
 pub mod bridge;
+pub mod download;
 pub mod gateway;
 pub mod http;
 pub mod policy;
@@ -13,6 +15,7 @@ pub mod redact;
 pub mod tools;
 pub mod undo;
 
+pub use backups::Backups;
 pub use bridge::{AgentToken, DEFAULT_AGENT, DEFAULT_PORT, McpConfig};
 pub use gateway::{
     Activity, Approval, ApprovalRequest, Backend, Caller, Gateway, Grant, HostInfo, OpenTunnel,

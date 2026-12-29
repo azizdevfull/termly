@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { ChevronRight, Play, RefreshCw, Sparkles } from "lucide-react";
 import { openPalette } from "@/components/command-palette";
 import { openSupport } from "@/components/support-dialog";
+import { openShortcuts } from "@/components/shortcuts-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge, Kbd } from "@/components/ui/misc";
@@ -55,7 +56,7 @@ const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
       const tab = terminalTab(2);
       if (!tab) {
         toast.info(tr("Broadcast needs a split terminal"), {
-          description: tr("Split one with Ctrl+Shift+D first."),
+          description: tr("Split one first."),
         });
         return;
       }
@@ -73,6 +74,7 @@ const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
   },
   support: { label: "Support Termly", run: openSupport },
   settings: { label: "Open settings", run: openSettings },
+  shortcuts: { label: "Customize shortcuts", run: openShortcuts },
   agents: {
     label: "Open AI agents",
     run: () => useMcp.getState().openConnect(true),

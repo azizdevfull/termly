@@ -25,6 +25,7 @@ import {
   type SnippetTarget,
 } from "@/lib/snippets";
 import { cn } from "@/lib/utils";
+import { useKeys } from "@/lib/shortcuts";
 import { tr, trRich } from "@/lib/i18n";
 
 interface Draft {
@@ -38,6 +39,7 @@ const EMPTY: Draft = { name: "", command: "", run: true };
 
 export function SnippetsDialog() {
   const open = useSnippets((s) => s.dialogOpen);
+  const keys = useKeys("snippets");
   return (
     <Dialog
       open={open}
@@ -47,10 +49,14 @@ export function SnippetsDialog() {
         <DialogHeader>
           <DialogTitle>{tr("Snippets")}</DialogTitle>
           <DialogDescription>
-            {trRich(
-              "Commands you run often. Send one to the focused terminal with {keys}, or to every pane or every open terminal at once.",
-              { keys: <span className="font-mono">Ctrl Shift S</span> },
-            )}
+            {keys
+              ? trRich(
+                  "Commands you run often. Send one to the focused terminal with {keys}, or to every pane or every open terminal at once.",
+                  { keys: <span className="font-mono">{keys}</span> },
+                )
+              : tr(
+                  "Commands you run often. Send one to the focused terminal, or to every pane or every open terminal at once.",
+                )}
           </DialogDescription>
         </DialogHeader>
         {open && <SnippetsBody />}

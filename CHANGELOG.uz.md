@@ -5,6 +5,15 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.18.0 — 2026-12-29
+
+### New
+
+- **Oʻzingizga qulay tezkor tugmalar.** Sozlamalar → Tezkor tugmalar boʻlimida terminal va ilova tugmalarini, jumladan nusxalash va qoʻyishni oʻzgartirasiz. [try:shortcuts]
+- **Terminaldan qidirish.** `Ctrl+F` chiqqan matndan qidiradi; katta-kichik harfni farqlash va regular ifodalar bor. Bu tugma endi serverga yetib bormaydi; vim yoki shellda kerak boʻlsa, Tezkor tugmalarda boshqasini tanlang.
+- **Agent fayl yuklab olishi mumkin.** `download_file` bilan agent faylni serverdan Yuklanmalar papkangizga nusxalaydi. Har doim avval soʻraydi va mavjud faylni almashtirmaydi.
+- **Eski fayl nusxalarini tozalash.** Host ustida oʻng tugmani bosib, “Eski fayl nusxalari…”ni tanlang: fayl oʻzgarishlaridan qolgan `.termly-bak` nusxalarini koʻrasiz va tanlaganlaringizni oʻchirasiz.
+
 ## 0.17.0 — 2026-12-28
 
 ### New

@@ -58,18 +58,77 @@ export const uz = {
   "Search hosts and actions": "Host va amallarni qidirish",
   "Quick-open a terminal": "Terminalni tez ochish",
   "Close pane or tab": "Panel yoki tabni yopish",
-  "Split right / down": "Oʻngga / pastga boʻlish",
-  "Move between panes": "Panellar orasida yurish",
+  "Next pane": "Keyingi panel",
+  "Previous pane": "Oldingi panel",
   "Broadcast to all panes": "Barcha panellarga birdan yozish",
   "Run a snippet": "Snippet ishga tushirish",
   "Save the open file": "Ochiq faylni saqlash",
-  "Next tab (Shift: previous)": "Keyingi tab (Shift: oldingi)",
+  "Next tab": "Keyingi tab",
+  "Previous tab": "Oldingi tab",
   "Go to tab": "Tabga oʻtish",
   "New host": "Yangi host",
   "AI activity panel": "AI faolligi paneli",
-  "Terminal font size (Ctrl 0 resets)":
-    "Terminal shrifti oʻlchami (Ctrl 0 tiklaydi)",
-  "Copy / paste in terminal": "Terminalda nusxalash / qoʻyish",
+  Paste: "Qoʻyish",
+  Terminal: "Terminal",
+  App: "Ilova",
+  "Find in terminal": "Terminaldan qidirish",
+  "Larger font": "Shriftni kattalashtirish",
+  "Smaller font": "Shriftni kichraytirish",
+  "Default font size": "Odatiy shrift oʻlchami",
+  "Customize shortcuts": "Tezkor tugmalarni sozlash",
+  "Customize…": "Sozlash…",
+  "keys hotkeys copy paste": "tugma klavish nusxalash qoʻyish",
+  "Choose your own keys for the terminal and the app, such as copy and paste.":
+    "Terminal va ilova uchun oʻzingizga qulay tugmalarni tanlang, masalan nusxalash va qoʻyish.",
+  "Click + and press the keys you want. An action can have several. Changes apply right away.":
+    "+ ni bosing va kerakli tugmalarni bosing. Bitta amalda bir nechtasi boʻlishi mumkin. Oʻzgarish darhol ishlaydi.",
+  "Press the new keys… Esc cancels.":
+    "Yangi tugmalarni bosing… Esc bekor qiladi.",
+  "Add Ctrl or Alt, or use F1–F12. Esc cancels.":
+    "Ctrl yoki Alt qoʻshing yoki F1–F12 dan foydalaning. Esc bekor qiladi.",
+  "Remove {keys}": "{keys} ni olib tashlash",
+  "no keys": "tugma yoʻq",
+  "Add keys": "Tugma qoʻshish",
+  "Add keys for {action}": "Tugma qoʻshish: {action}",
+  "Default keys for {action}": "Odatiy tugmalar: {action}",
+  "Back to default": "Odatiyga qaytarish",
+  "{keys} is used for “{action}”.": "{keys} band: “{action}”.",
+  "Use it here": "Shu yerga olish",
+  "Ctrl C copies only while text is selected; otherwise it stops the running program, as always. Keys you use here no longer reach the server: with Ctrl V for paste, for example, vim does not see it.":
+    "Ctrl C faqat matn belgilanganda nusxalaydi; aks holda odatdagidek ishlab turgan dasturni toʻxtatadi. Bu yerdagi tugmalar serverga yetib bormaydi: masalan, qoʻyish uchun Ctrl V tanlansa, uni vim koʻrmaydi.",
+  "Ctrl 1…9 goes to a tab, unless you use those keys here.":
+    "Bu yerda band qilinmagan boʻlsa, Ctrl 1…9 tabga oʻtkazadi.",
+  "Reset all": "Hammasini tiklash",
+
+  // Terminal search
+  "Bad pattern": "Ifoda notoʻgʻri",
+  "No matches": "Topilmadi",
+  "Match case": "Katta-kichik harfni farqlash",
+  "Regular expression": "Regular ifoda",
+  "Older match (Enter)": "Eskiroq moslik (Enter)",
+  "Newer match (Shift Enter)": "Yangiroq moslik (Shift Enter)",
+
+  // Old file copies
+  "Old file copies": "Eski fayl nusxalari",
+  "Old file copies…": "Eski fayl nusxalari…",
+  "Termly keeps a .termly-bak copy each time an agent changes a file or you undo a change. Copies stay on the server until you delete them and may hold old passwords.":
+    "Agent faylni oʻzgartirganda yoki siz oʻzgarishni qaytarganda Termly .termly-bak nusxasini qoldiradi. Nusxalar oʻzingiz oʻchirmaguningizcha serverda turadi va ularda eski parollar boʻlishi mumkin.",
+  "Searching the server. This can take a minute…":
+    "Serverdan qidirilmoqda. Bu bir daqiqacha davom etishi mumkin…",
+  "The search was cut short; there may be more copies.":
+    "Qidiruv oxirigacha bormadi; yana nusxalar boʻlishi mumkin.",
+  "Searched without root: copies in folders your login cannot open are missing.":
+    "Qidiruv root huquqisiz bajarildi: loginingiz ocha olmaydigan papkalardagi nusxalar roʻyxatda yoʻq.",
+  "No copies found.": "Nusxa topilmadi.",
+  "Select:": "Tanlash:",
+  "Older than {n} days": "{n} kundan eski",
+  None: "Hech biri",
+  "{n} selected, {size}": "{n} ta tanlandi, {size}",
+  "Delete {n} copies on {host}?":
+    "{host} hostidagi {n} ta nusxa oʻchirilsinmi?",
+  "This cannot be undone, and the file changes they belong to can no longer be undone either.":
+    "Buni ortga qaytarib boʻlmaydi. Shu nusxalarga tegishli fayl oʻzgarishlarini ham endi qaytarib boʻlmaydi.",
+  "{n} copies deleted": "{n} ta nusxa oʻchirildi",
 
   // Title bar, status bar, tabs
   "Search hosts and actions…": "Host va amallarni qidirish…",
@@ -77,7 +136,6 @@ export const uz = {
   "Dark theme": "Qorongʻi mavzu",
   "No hosts": "Host yoʻq",
   "{n} host(s)": "{n} ta host",
-  "AI activity (Ctrl Shift A)": "AI faolligi (Ctrl Shift A)",
   "{n} active": "{n} ta faol",
   Activity: "Faollik",
   "Agents connect to {url}": "Agentlar shu yerga ulanadi: {url}",
@@ -104,6 +162,8 @@ export const uz = {
   Snippets: "Snippetlar",
   "Commands you run often. Send one to the focused terminal with {keys}, or to every pane or every open terminal at once.":
     "Koʻp ishlatadigan buyruqlaringiz. {keys} bilan faol terminalga yoki birdaniga barcha panel yoki ochiq terminallarga yuboring.",
+  "Commands you run often. Send one to the focused terminal, or to every pane or every open terminal at once.":
+    "Koʻp ishlatadigan buyruqlaringiz. Birini faol terminalga yoki birdan barcha panel yoki ochiq terminallarga yuboring.",
   "(no Enter)": "(Enterʼsiz)",
   "Run in the focused terminal": "Faol terminalda ishga tushirish",
   Run: "Ishga tushirish",
@@ -155,6 +215,10 @@ export const uz = {
   "Run a plan": "Reja bajarish",
   "Write file": "Faylga yozish",
   "Upload file": "Fayl yuklash",
+  "Download file": "Faylni yuklab olish",
+  "Delete old copies": "Eski nusxalarni oʻchirish",
+  "This copies the whole file to your computer, with any secrets in it. An agent that can read files here can read it too.":
+    "Fayl ichidagi maxfiy maʼlumotlari bilan birga toʻliq kompyuteringizga nusxalanadi. Shu kompyuterdagi fayllarni oʻqiy oladigan agent uni ham oʻqiy oladi.",
   "Restart service": "Xizmatni qayta ishga tushirish",
   "Restart container": "Konteynerni qayta ishga tushirish",
 
@@ -694,7 +758,7 @@ export const uz = {
   "Turn on broadcast": "Birdan yozishni yoqish",
   "Broadcast needs a split terminal":
     "Birdan yozish uchun boʻlingan terminal kerak",
-  "Split one with Ctrl+Shift+D first.": "Avval Ctrl+Shift+D bilan boʻling.",
+  "Split one first.": "Avval terminalni boʻling.",
   "Open snippets": "Snippetlarni ochish",
   "Open settings": "Sozlamalarni ochish",
   "Open AI agents": "AI agentlarni ochish",

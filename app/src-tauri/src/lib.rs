@@ -38,6 +38,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .on_window_event(background::on_window_event)
         .setup(|app| {
@@ -114,6 +115,8 @@ pub fn run() {
             mcp::mcp_grant_revoke,
             mcp::mcp_undo_preview,
             mcp::mcp_undo,
+            mcp::backups_list,
+            mcp::backups_delete,
             mcp::mcp_approval_respond,
             mcp::mcp_activity,
             background::set_unsaved,

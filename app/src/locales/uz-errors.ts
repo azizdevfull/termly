@@ -382,6 +382,33 @@ export const uzErrors: [en: string, uz: string][] = [
     "faylni shu kompyuterdan serverga nusxalaydi",
   ],
 
+  // Downloads and old copies
+  ["no such file", "bunday fayl yoʻq"],
+  ["larger than {0} MiB", "{0} MiB dan katta"],
+  [
+    "could not find the Downloads folder: {0}",
+    "Yuklanmalar papkasi topilmadi: {0}",
+  ],
+  [
+    "too many files with this name in the Downloads folder",
+    "Yuklanmalar papkasida shu nomli fayllar juda koʻp",
+  ],
+  [
+    "{0} exists by now; try again",
+    "{0} allaqachon paydo boʻldi; qayta urining",
+  ],
+  ["could not save {0}: {1}", "{0} saqlanmadi: {1}"],
+  ["the server sent something unexpected", "serverdan kutilmagan javob keldi"],
+  ["the file did not arrive in full", "fayl toʻliq yetib kelmadi"],
+  [
+    "the file changed or was damaged on the way; try again",
+    "fayl yoʻlda oʻzgardi yoki buzildi; qayta urining",
+  ],
+  ["the search failed", "qidirib boʻlmadi"],
+  ["some copies could not be deleted", "baʼzi nusxalarni oʻchirib boʻlmadi"],
+  ["pick 1 to {0} copies", "1 tadan {0} tagacha nusxa tanlang"],
+  ["{0} is not a copy Termly made", "{0} Termly yaratgan nusxa emas"],
+
   // Last: the widest patterns
   ["{0} already exists", "{0} allaqachon bor"],
 ];

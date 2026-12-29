@@ -4,6 +4,7 @@ import { Toaster, toast } from "sonner";
 import { ActivityPanel } from "@/components/activity-panel";
 import { ApprovalDialog } from "@/components/approval-dialog";
 import { AskDialog } from "@/components/ask-dialog";
+import { BackupsDialog } from "@/components/backups-dialog";
 import { CommandPalette } from "@/components/command-palette";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
@@ -11,6 +12,7 @@ import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
 import { PortsDialog } from "@/components/ports-dialog";
 import { SettingsDialog } from "@/components/settings-dialog";
+import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SnippetsDialog } from "@/components/snippets-dialog";
 import { SupportDialog } from "@/components/support-dialog";
 import { StatusBar } from "@/components/status-bar";
@@ -169,6 +171,8 @@ export function App() {
       <ConfirmDialog />
       <AskDialog />
       <SettingsDialog />
+      <ShortcutsDialog />
+      <BackupsDialog />
       <SnippetsDialog />
       <PortsDialog />
       <SupportDialog />

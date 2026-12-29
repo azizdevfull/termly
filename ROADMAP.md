@@ -98,7 +98,9 @@ Goal: agents can change things, with guardrails.
 - [x] `upload_file` — from the agent or from this computer (always asks), SHA-256 checked
 - [x] `restart_service`, `docker_restart`, `docker_logs`
 - [x] Secrets hidden in tool output (tokens, keys, passwords in URLs and settings)
+- [x] `download_file` into the Downloads folder (always asks)
 - [x] Undo a file change from the activity panel
+- [x] List and delete old `.termly-bak` copies on a host
 - [x] Allow a command for 1 hour or always from the approval
 - [x] `run_plan`: several steps, one approval, stops at the first failure
 - [x] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
@@ -118,7 +120,8 @@ Goal: Termly is also a daily-driver SSH client for humans.
 - [ ] Remote port forwarding (`ssh -R`)
 - [x] Jump host / ProxyJump (chains, imported from ~/.ssh/config)
 - [x] Snippets and broadcast to multiple hosts
-- [x] Command palette (`Ctrl/Cmd+K`) and keyboard shortcuts
+- [x] Command palette (`Ctrl/Cmd+K`) and customizable keyboard shortcuts
+- [x] Search in the terminal (`Ctrl+F`)
 - [ ] Key generator (ed25519), Touch ID / Windows Hello unlock
 
 ## Phase 4 — VPS management

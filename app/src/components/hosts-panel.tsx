@@ -6,6 +6,7 @@ import {
   Folder,
   FolderInput,
   FolderTree,
+  History,
   FolderMinus,
   FolderOpen,
   FolderPlus,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { confirmDestructive } from "@/components/confirm-dialog";
+import { openBackups } from "@/components/backups-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -251,6 +253,9 @@ function HostRow({ host, nested }: { host: Host; nested?: boolean }) {
           onSelect={() => useTunnels.getState().openDialog(host.id)}
         >
           <Cable /> {tr("Port forwarding…")}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => openBackups(host)}>
+          <History /> {tr("Old file copies…")}
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => openEditor(host, true)}>
           <Plug /> {tr("Test connection")}

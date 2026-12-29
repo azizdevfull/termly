@@ -8,6 +8,7 @@ import {
   FileDown,
   FolderTree,
   Heart,
+  Keyboard,
   Moon,
   Plus,
   Radio,
@@ -22,12 +23,14 @@ import {
 } from "lucide-react";
 import { create } from "zustand";
 import { openSupport } from "@/components/support-dialog";
+import { openShortcuts } from "@/components/shortcuts-dialog";
 import { openSettings } from "@/components/settings-dialog";
 import { NO_AUTOCORRECT } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
+import { keysOf, showCombo, type ActionId } from "@/lib/shortcuts";
 import { runSnippet, useSnippets } from "@/lib/snippets";
 import { activeTerminal, useTabs } from "@/lib/tabs";
 import { useTunnels } from "@/lib/tunnels";
@@ -44,6 +47,12 @@ export const usePalette = create<{ open: boolean; mode: Mode }>(() => ({
 
 export const openPalette = (mode: Mode = "all") =>
   usePalette.setState({ open: true, mode });
+
+/** The keys of an action as they are now. */
+const keys = (id: ActionId) => {
+  const first = keysOf(id)[0];
+  return first && showCombo(first);
+};
 
 interface Item {
   id: string;
@@ -134,7 +143,7 @@ function Palette({
         group: "Actions",
         icon: <Columns2 />,
         label: tr("Split right"),
-        keys: "Ctrl Shift D",
+        keys: keys("splitRight"),
         run: () => useTabs.getState().split("row"),
       },
       {
@@ -142,7 +151,7 @@ function Palette({
         group: "Actions",
         icon: <Rows2 />,
         label: tr("Split down"),
-        keys: "Ctrl Shift E",
+        keys: keys("splitDown"),
         run: () => useTabs.getState().split("column"),
       },
       {
@@ -174,7 +183,7 @@ function Palette({
         group: "Actions",
         icon: <Radio />,
         label: tr("Toggle broadcast to all panes"),
-        keys: "Ctrl Shift B",
+        keys: keys("broadcast"),
         run: () => useTabs.getState().toggleBroadcast(),
       },
       {
@@ -189,7 +198,7 @@ function Palette({
         group: "Actions",
         icon: <Plus />,
         label: tr("New host"),
-        keys: "Ctrl Shift N",
+        keys: keys("newHost"),
         run: () => useHosts.getState().openEditor(null),
       },
       {
@@ -211,7 +220,7 @@ function Palette({
         group: "Actions",
         icon: <Activity />,
         label: tr("Show AI activity"),
-        keys: "Ctrl Shift A",
+        keys: keys("activity"),
         run: () => useMcp.getState().togglePanel(true),
       },
       {
@@ -219,8 +228,16 @@ function Palette({
         group: "Actions",
         icon: <Settings />,
         label: tr("Settings"),
-        keys: "Ctrl ,",
+        keys: keys("settings"),
         run: openSettings,
+      },
+      {
+        id: "shortcuts",
+        group: "Actions",
+        icon: <Keyboard />,
+        label: tr("Customize shortcuts"),
+        hint: tr("keys hotkeys copy paste"),
+        run: openShortcuts,
       },
       {
         id: "theme",

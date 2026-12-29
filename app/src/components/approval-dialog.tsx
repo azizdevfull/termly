@@ -164,6 +164,8 @@ function ApprovalBody({
           <PlanView steps={r.steps} />
         ) : r.upload ? (
           <UploadView upload={r.upload} />
+        ) : r.download ? (
+          <DownloadView download={r.download} />
         ) : r.readPath ? (
           <div>
             <p className="mb-1 text-xs font-medium text-muted-foreground">
@@ -405,6 +407,32 @@ function UploadView({
           ? `${tr("This copies a file from your computer to the server. Check that it holds nothing you want to keep private.")} `
           : ""}
         {tr("An existing file is kept as a .termly-bak copy next to it.")}
+      </p>
+    </div>
+  );
+}
+
+function DownloadView({
+  download: d,
+}: {
+  download: NonNullable<ApprovalRequest["download"]>;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-[12.5px]">
+        <span className="text-muted-foreground">{tr("From")}</span>
+        <span className="font-mono break-all">{d.path}</span>
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <Laptop className="size-3.5" /> {tr("To")}
+        </span>
+        <span className="font-mono break-all">{d.destination}</span>
+        <span className="text-muted-foreground">{tr("Size")}</span>
+        <span>{formatBytes(d.bytes)}</span>
+      </div>
+      <p className="text-[11.5px] text-muted-foreground">
+        {tr(
+          "This copies the whole file to your computer, with any secrets in it. An agent that can read files here can read it too.",
+        )}
       </p>
     </div>
   );

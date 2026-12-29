@@ -123,6 +123,8 @@ export interface ApprovalRequest {
     sha256: string;
     mode: string | null;
   } | null;
+  /** A file the agent wants copied to this computer. */
+  download: { path: string; destination: string; bytes: number } | null;
   readPath: string | null;
   /** Runs as root through sudo. */
   asRoot?: boolean;
@@ -294,6 +296,8 @@ export const TOOL_LABELS: Record<string, TextKey> = {
   close_tunnel: "Close a tunnel",
   run_plan: "Run a plan",
   undo: "Undo",
+  download_file: "Download file",
+  delete_backups: "Delete old copies",
 };
 
 export const toolLabel = (t: string) =>

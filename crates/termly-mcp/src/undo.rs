@@ -53,7 +53,7 @@ pub fn backup_in(stdout: &str, path: &str) -> Option<String> {
         .then(|| backup.to_owned())
 }
 
-const HASH: &str = "{ sha256sum 2>/dev/null || shasum -a 256; } <";
+pub(crate) const HASH: &str = "{ sha256sum 2>/dev/null || shasum -a 256; } <";
 
 /// Prints `<sha256> <bytes>` and the start of the file, or `missing`.
 pub fn version_command(path: &str) -> String {

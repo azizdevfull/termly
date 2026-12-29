@@ -334,6 +334,26 @@ pub static TOOLS: &[ToolDef] = &[
         },
     },
     ToolDef {
+        name: "download_file",
+        kind: ToolKind::ReadOnly,
+        description: "Copies a file (up to 25 MiB) from the server into the Downloads folder of \
+            the user's computer and returns the path there. It never replaces a file. Always needs \
+            the user's approval. To read a text file yourself, use read_file instead.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "host": { "type": "string", "description": HOST_DOC },
+                    "path": { "type": "string", "description": "Absolute file path on the server" },
+                    "reason": { "type": "string", "description": REASON_DOC },
+                    "as_root": { "type": "boolean", "default": false, "description": "Read the file as root through sudo when the login user may not" }
+                },
+                "required": ["host", "path", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
         name: "restart_service",
         kind: ToolKind::Mutating,
         description: "Restarts a systemd service (as root, with sudo when the login user is not \
@@ -637,7 +657,7 @@ pub fn plan(name: &str, args: &Args<'_>, is_root: bool) -> Result<Plan, String> 
     let mut plan = plan_as_user(name, args)?;
     let asked = matches!(
         name,
-        "run_command" | "read_file" | "write_file" | "upload_file"
+        "run_command" | "read_file" | "write_file" | "upload_file" | "download_file"
     ) && args.bool("as_root")?;
     let builtin = matches!(
         name,
@@ -837,6 +857,21 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
             }
         }
         "upload_file" => upload_plan(args)?,
+        "download_file" => {
+            let path = args.str("path")?;
+            absolute_path("path", path)?;
+            if path.ends_with('/') {
+                return Err("`path` must be a file, not a directory".into());
+            }
+            Plan {
+                timeout: UPLOAD_TIMEOUT,
+                risk: classify_read(path),
+                subject: path.to_owned(),
+                reason: reason(args)?,
+                always_ask: true,
+                ..read(crate::download::read_command(path))
+            }
+        }
         "open_tunnel" => {
             let port = |key, default| -> Result<u16, String> {
                 let n = args.int(key, default, u64::from(u16::MAX))?;

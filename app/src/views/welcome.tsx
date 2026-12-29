@@ -8,13 +8,20 @@ import {
   Sparkles,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand";
+import { openShortcuts } from "@/components/shortcuts-dialog";
 import { openSupport } from "@/components/support-dialog";
 import { Badge, Kbd } from "@/components/ui/misc";
 import { CHANGELOG } from "@/lib/changelog";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
-import { SHORTCUTS } from "@/lib/shortcuts";
+import {
+  ACTION_IDS,
+  ACTIONS,
+  keysOf,
+  showCombo,
+  useShortcuts,
+} from "@/lib/shortcuts";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { tr, trKnown, trRich, type TextKey } from "@/lib/i18n";
@@ -45,12 +52,16 @@ const actions: {
   },
 ];
 
-const shortcuts: [string, TextKey][] = [
-  ["Double-click", "Open a terminal on a host"],
-  ...SHORTCUTS,
-];
-
 export function Welcome() {
+  const custom = useShortcuts((s) => s.custom);
+  const shortcuts: [string, TextKey][] = [
+    ["Double-click", "Open a terminal on a host"],
+    ...ACTION_IDS.flatMap((id): [string, TextKey][] => {
+      const keys = keysOf(id, custom)[0];
+      return keys ? [[showCombo(keys), ACTIONS[id].label]] : [];
+    }),
+    ["Ctrl 1…9", "Go to tab"],
+  ];
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-3xl px-8 pt-[9vh] pb-16">
@@ -145,13 +156,22 @@ export function Welcome() {
           </span>
         </button>
 
-        <h2 className="mt-10 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          {tr("Shortcuts")}
-        </h2>
+        <div className="mt-10 flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            {tr("Shortcuts")}
+          </h2>
+          <button
+            type="button"
+            onClick={openShortcuts}
+            className="text-xs text-primary hover:underline"
+          >
+            {tr("Customize…")}
+          </button>
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-2.5 text-[13px]">
           {shortcuts.map(([k, d]) => (
             <div
-              key={k}
+              key={d}
               className="flex items-center justify-between border-b border-dashed pb-2"
             >
               <span className="text-muted-foreground">{tr(d)}</span>

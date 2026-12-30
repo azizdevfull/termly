@@ -6,6 +6,11 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { Loader2, Pencil, RotateCw, WifiOff, X } from "lucide-react";
 import { SEARCH_LIMIT, TerminalSearch } from "@/components/terminal-search";
+import {
+  ShareButton,
+  SuggestionBar,
+  terminalText,
+} from "@/components/terminal-share";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { useHosts } from "@/lib/hosts";
@@ -18,6 +23,12 @@ import {
   writeSession,
   type OpenFailure,
 } from "@/lib/sessions";
+import {
+  answerSuggestion,
+  registerPane,
+  shareTerminal,
+  useSharedTerminals,
+} from "@/lib/shared-terminals";
 import { readClipboard } from "@/lib/clipboard";
 import { actionFor, comboOf } from "@/lib/shortcuts";
 import { useTabs } from "@/lib/tabs";
@@ -79,6 +90,18 @@ export function TerminalView({
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const focusRef = useRef(false);
+  const shared = useSharedTerminals((s) => s.panes.includes(paneId));
+  const suggestion = useSharedTerminals((s) => s.suggestions[paneId]);
+  /** The suggestion the user typed past; Tab and Esc go to the server again. */
+  const [passed, setPassed] = useState<string | null>(null);
+  /** A full-screen program such as vim or less is running. */
+  const [fullScreen, setFullScreen] = useState(false);
+  const [view, setView] = useState<{
+    term: Terminal;
+    box: HTMLElement;
+  } | null>(null);
+  /** Answers a suggestion from the keyboard; false when the key is not for it. */
+  const suggestKey = useRef<(e: KeyboardEvent) => boolean>(() => false);
   useEffect(() => {
     focusRef.current = visible && focused;
   });
@@ -120,11 +143,20 @@ export function TerminalView({
     fit.fit();
     termRef.current = term;
     fitRef.current = fit;
+    setView({ term, box: el });
+    const unregister = registerPane(paneId, () => terminalText(term));
+    const screens = term.buffer.onBufferChange((b) =>
+      setFullScreen(b.type === "alternate"),
+    );
 
     // Copy without Shift (Ctrl+C) copies when text is selected, otherwise the
     // key goes to the server and interrupts as usual.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
+      if (suggestKey.current(e)) {
+        e.preventDefault();
+        return false;
+      }
       const combo = comboOf(e);
       const action = combo && actionFor(combo);
       if (action === "copy") {
@@ -182,6 +214,8 @@ export function TerminalView({
       term.textarea?.removeEventListener("focus", onFocus);
       input.dispose();
       resized.dispose();
+      screens.dispose();
+      unregister();
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
@@ -329,11 +363,44 @@ export function TerminalView({
     termRef.current?.focus();
   };
 
+  const canInsert = phase.state === "open" && !fullScreen;
+  const keysActive = !!suggestion && passed !== suggestion.id;
+
+  const insertSuggestion = () => {
+    const id = sessionRef.current;
+    if (!suggestion || !canInsert || !id) return;
+    // Only this pane, even while broadcasting, and without Enter.
+    writeSession(id, suggestion.command);
+    answerSuggestion(suggestion, true);
+    termRef.current?.focus();
+  };
+
+  const dismissSuggestion = () => {
+    if (suggestion) answerSuggestion(suggestion, false);
+    termRef.current?.focus();
+  };
+
+  useEffect(() => {
+    suggestKey.current = (e) => {
+      if (!suggestion || !keysActive || !canInsert) return false;
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+      if (plain && e.key === "Tab") insertSuggestion();
+      else if (plain && e.key === "Escape") dismissSuggestion();
+      else {
+        // The line is no longer empty, or a program is being answered.
+        if (!["Shift", "Control", "Alt", "Meta"].includes(e.key))
+          setPassed(suggestion.id);
+        return false;
+      }
+      return true;
+    };
+  });
+
   const closePane = () => useTabs.getState().closePane(tabId, paneId);
 
   return (
     <div
-      className="relative h-full"
+      className="group/term relative h-full"
       style={{ background: colors.background }}
       data-pane={paneId}
     >
@@ -345,6 +412,27 @@ export function TerminalView({
           {...search}
           onQuery={keepSearch}
           onClose={closeSearch}
+        />
+      )}
+
+      {view && suggestion && (
+        <SuggestionBar
+          key={suggestion.id}
+          {...view}
+          suggestion={suggestion}
+          keysActive={keysActive}
+          canInsert={canInsert}
+          color={colors.foreground ?? "inherit"}
+          below={!!search}
+          onInsert={insertSuggestion}
+          onDismiss={dismissSuggestion}
+        />
+      )}
+
+      {(shared || phase.state === "open") && (
+        <ShareButton
+          shared={shared}
+          onChange={(on) => void shareTerminal(paneId, hostId, on)}
         />
       )}
 

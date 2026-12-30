@@ -63,6 +63,7 @@ pub struct ToolDef {
 }
 
 const HOST_DOC: &str = "Host alias from list_hosts";
+const TERMINAL_DOC: &str = "Terminal id such as t1; may be left out when one terminal is shared";
 const REASON_DOC: &str = "Why you need this; shown to the user when they approve";
 const AS_ROOT_DOC: &str = "Run as root through sudo when the login user is not root. Termly \
     supplies the sudo password if the user saved one; list_hosts shows what works per host. \
@@ -408,6 +409,43 @@ pub static TOOLS: &[ToolDef] = &[
                     "reason": { "type": "string", "description": REASON_DOC }
                 },
                 "required": ["host", "target_port", "reason"],
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "read_terminal",
+        kind: ToolKind::ReadOnly,
+        description: "What the user sees in a terminal they share with you in Termly: its last \
+            lines, with what they typed and the output. Use it when they mention their terminal or \
+            an error there. Works only for terminals the user shares.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "terminal": { "type": "string", "description": TERMINAL_DOC },
+                    "lines": { "type": "integer", "minimum": 1, "maximum": crate::terminal::MAX_LINES, "default": 100 }
+                },
+                "additionalProperties": false
+            })
+        },
+    },
+    ToolDef {
+        name: "suggest_command",
+        kind: ToolKind::ReadOnly,
+        description: "Shows a command in a terminal the user shares, as grey text at the prompt. \
+            Tab puts it there and the user presses Enter to run it, so nothing runs by itself. \
+            Waits until the user takes or dismisses it. Use it to work together in their terminal; \
+            use run_command to run something yourself.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "terminal": { "type": "string", "description": TERMINAL_DOC },
+                    "command": { "type": "string", "description": "One line, as the user would type it" },
+                    "reason": { "type": "string", "description": "What it does and why, in one sentence; shown next to it" }
+                },
+                "required": ["command", "reason"],
                 "additionalProperties": false
             })
         },
@@ -799,7 +837,7 @@ fn plan_as_user(name: &str, args: &Args<'_>) -> Result<Plan, String> {
                 quote(container)
             ))
         }
-        "run_command" => {
+        "run_command" | "suggest_command" => {
             let command = args.str("command")?.to_owned();
             no_marker(command.as_bytes())?;
             let secs = args.int("timeout_seconds", DEFAULT_TIMEOUT.as_secs(), MAX_TIMEOUT.as_secs())?;

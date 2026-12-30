@@ -18,11 +18,13 @@ use termly_mcp::http::Running;
 use termly_mcp::policy::{MAX_RULES, RuleAction, RuleScope};
 use termly_mcp::{
     Activity, AgentToken, Approval, ApprovalRequest, Backend, Backups, Caller, Gateway, Grant,
-    HostInfo, McpConfig, OpenTunnel, Status, TunnelSpec, Undo, UndoPreview, UserRule,
+    HostInfo, McpConfig, OpenTunnel, SharedTerminal, Status, Suggested, Suggestion, TunnelSpec,
+    Undo, UndoPreview, UserRule,
 };
 use tokio::sync::oneshot;
 
 use crate::hosts::{AppState, connect_request};
+use crate::terminals;
 use crate::tunnels::{self, OpenError};
 
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -389,6 +391,20 @@ impl Backend for AppBackend {
         tunnels::close_own(&self.app, agent_id, id)
     }
 
+    fn terminals(&self) -> Vec<SharedTerminal> {
+        terminals::of(&self.app).shared()
+    }
+
+    async fn read_terminal(&self, id: &str) -> Result<String, String> {
+        terminals::of(&self.app).read(&self.app, id).await
+    }
+
+    async fn suggest(&self, suggestion: Suggestion) -> Suggested {
+        terminals::of(&self.app)
+            .suggest(&self.app, suggestion)
+            .await
+    }
+
     fn activity(&self, entry: &Activity) {
         let _ = self.app.emit(EVENT_ACTIVITY, entry);
         if matches!(entry.status, Status::Done | Status::Failed | Status::Denied) {
@@ -535,6 +551,7 @@ impl McpState {
             .deny_all_pending("agent access was turned off");
         self.gateway.backend().close_all();
         tunnels::close_agents(&self.gateway.backend().app, None);
+        terminals::of(&self.gateway.backend().app).clear(&self.gateway.backend().app);
     }
 
     /// Starts the server if it was on last time, and prunes idle SSH connections.
@@ -895,6 +912,39 @@ pub fn mcp_activity(state: State<'_, McpState>, limit: usize) -> Vec<Value> {
 /// Newest audit entries, oldest first, for the Telegram bot.
 pub fn audit(app: &AppHandle, limit: usize) -> Vec<Value> {
     read_audit(&app.state::<McpState>(), limit)
+}
+
+/// Newest audit entries, oldest first, for the replay. Output was cleaned when
+/// it was logged; here secrets in the commands themselves are hidden, too.
+#[tauri::command]
+pub async fn replay_entries(state: State<'_, McpState>) -> Result<Vec<Value>, String> {
+    let mut entries = read_audit(&state, 2000);
+    for entry in &mut entries {
+        for key in ["detail", "reason", "error"] {
+            if let Some(text) = entry[key].as_str() {
+                entry[key] = termly_mcp::redact::redact(text).0.into();
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// Saves a replay as a web page in the Downloads folder; returns its path.
+#[tauri::command]
+pub async fn replay_save(app: AppHandle, name: String, html: String) -> Result<String, String> {
+    use termly_mcp::download::{free_path, local_name, save};
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| format!("could not find the Downloads folder: {e}"))?;
+    let path = free_path(&dir, &format!("{}.html", local_name(&name)))?;
+    save(&path, html.as_bytes())?;
+    Ok(path.display().to_string())
+}
+
+/// Whether agents can connect now.
+pub async fn is_running(app: &AppHandle) -> bool {
+    app.state::<McpState>().running.lock().await.is_some()
 }
 
 /// What the Telegram bot's /status shows.

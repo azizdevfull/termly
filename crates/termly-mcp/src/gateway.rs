@@ -15,9 +15,11 @@ use termly_core::{PermissionLevel, SudoMode};
 use tokio::sync::watch;
 
 use crate::backups::{self, Backups};
+use crate::change::FileChange;
 use crate::download::{self, Download};
 use crate::policy::{Decision, Risk, ToolKind, UserRule, decide_with_rule, matching_rule};
 use crate::redact::redact;
+use crate::terminal::{SharedTerminal, Suggested, Suggestion};
 use crate::tools::{self, Args, MISSING_FILE_STATUS, Plan, TunnelSpec, Upload};
 use crate::undo::{self, Undo, UndoPreview, Version};
 
@@ -28,7 +30,7 @@ pub const RATE_LIMIT: usize = 60;
 const OUTPUT_PREVIEW: usize = 4 * 1024;
 /// How long "Allow for 1 hour" lasts.
 pub const GRANT_MS: u64 = 60 * 60 * 1000;
-const STOPPED: &str = "stopped by the kill switch";
+pub(crate) const STOPPED: &str = "stopped by the kill switch";
 /// Agent id of the user's own entries in the activity log.
 pub const USER: &str = "user";
 
@@ -179,10 +181,12 @@ pub struct Activity {
     pub redacted: usize,
     /// Set when the user can take this change back.
     pub undo: Option<Undo>,
+    /// For `write_file`: what changed, for the replay.
+    pub change: Option<FileChange>,
 }
 
 impl Activity {
-    fn new(caller: &Caller, host_alias: &str, tool: &str) -> Self {
+    pub(crate) fn new(caller: &Caller, host_alias: &str, tool: &str) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
             ts: now_ms(),
@@ -202,10 +206,11 @@ impl Activity {
             error: None,
             redacted: 0,
             undo: None,
+            change: None,
         }
     }
 
-    fn denied(&mut self, by: &str, why: &str) {
+    pub(crate) fn denied(&mut self, by: &str, why: &str) {
         self.status = Status::Denied;
         self.decided_by = Some(by.into());
         self.error = Some(why.into());
@@ -213,7 +218,7 @@ impl Activity {
 }
 
 /// Who a denial came from, for the log.
-fn denied_by(why: &str) -> &'static str {
+pub(crate) fn denied_by(why: &str) -> &'static str {
     if why.contains("kill switch") {
         "kill switch"
     } else if why.contains("timed out") {
@@ -288,6 +293,12 @@ pub trait Backend: Send + Sync + 'static {
     fn tunnels(&self, agent_id: &str) -> Vec<OpenTunnel>;
     /// False when this agent has no such tunnel.
     fn close_tunnel(&self, agent_id: &str, id: &str) -> bool;
+    /// The terminals the user shares with agents now.
+    fn terminals(&self) -> Vec<SharedTerminal>;
+    /// The text of a shared terminal: its newest lines, without escape codes.
+    fn read_terminal(&self, id: &str) -> impl Future<Output = Result<String, String>> + Send;
+    /// Offers a command in a shared terminal and waits for the user.
+    fn suggest(&self, suggestion: Suggestion) -> impl Future<Output = Suggested> + Send;
     /// Called when an entry starts and each time it changes.
     fn activity(&self, entry: &Activity);
 }
@@ -300,7 +311,7 @@ pub struct ToolResult {
 }
 
 impl ToolResult {
-    fn error(text: impl Into<String>) -> Self {
+    pub(crate) fn error(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             is_error: true,
@@ -417,14 +428,12 @@ impl<B: Backend> Gateway<B> {
         kind: ToolKind,
         plan: &Plan,
     ) -> (Decision, bool) {
-        let (decision, ruled) = {
-            let rules = self.rules.read().unwrap_or_else(|e| e.into_inner());
-            let rule = matching_rule(&rules, &host.id, &host.tags, &plan.subject);
+        let (decision, ruled) = self.with_rule(host, &plan.subject, |rule| {
             (
                 decide_with_rule(kind, host.permission, &plan.risk, rule),
                 rule.is_some(),
             )
-        };
+        });
         let decision = match decision {
             Decision::Allow if plan.always_ask => Decision::Ask,
             d => d,
@@ -446,6 +455,17 @@ impl<B: Backend> Gateway<B> {
         } else {
             (decision, rememberable)
         }
+    }
+
+    /// Runs `f` with the user's rule that matches `subject` on `host`.
+    pub(crate) fn with_rule<T>(
+        &self,
+        host: &HostInfo,
+        subject: &str,
+        f: impl FnOnce(Option<&UserRule>) -> T,
+    ) -> T {
+        let rules = self.rules.read().unwrap_or_else(|e| e.into_inner());
+        f(matching_rule(&rules, &host.id, &host.tags, subject))
     }
 
     fn agent_switch(&self, agent_id: &str) -> watch::Receiver<u64> {
@@ -614,6 +634,8 @@ impl<B: Backend> Gateway<B> {
             "close_tunnel" => return self.close_tunnel(&caller, &args),
             "run_plan" => return self.run_plan(&caller, &args).await,
             "download_file" => return self.download(&caller, &args).await,
+            "read_terminal" => return self.read_terminal(&caller, &args).await,
+            "suggest_command" => return self.suggest_command(&caller, &args).await,
             _ => {}
         }
         let host = match self.host(&args) {
@@ -628,6 +650,7 @@ impl<B: Backend> Gateway<B> {
         };
         entry.detail = detail(name, &plan);
         entry.reason.clone_from(&plan.reason);
+        entry.change = FileChange::unseen(&plan);
 
         let stop = self.stop_signal(&caller.id);
         tokio::pin!(stop);
@@ -646,6 +669,9 @@ impl<B: Backend> Gateway<B> {
                     rememberable,
                     ..self.approval_request(&entry, &host, &plan).await
                 };
+                if let Some(write) = &request.write {
+                    entry.change = Some(FileChange::of(write));
+                }
                 let answer = tokio::select! {
                     a = self.backend.approve(request) => a,
                     () = &mut stop => Approval::Denied(STOPPED.into()),
@@ -746,7 +772,7 @@ impl<B: Backend> Gateway<B> {
     }
 
     /// Resolves once the kill switch is pressed, for this agent or for all.
-    fn stop_signal(&self, agent_id: &str) -> impl Future<Output = ()> + Send + use<B> {
+    pub(crate) fn stop_signal(&self, agent_id: &str) -> impl Future<Output = ()> + Send + use<B> {
         let mut killed = self.kill.subscribe();
         let mut agent_killed = self.agent_switch(agent_id);
         async move {
@@ -934,10 +960,17 @@ impl<B: Backend> Gateway<B> {
                 }
             }
         }
+        let mut changes: Vec<Option<FileChange>> =
+            steps.iter().map(|s| FileChange::unseen(&s.plan)).collect();
         let decided_by = if ask {
             entry.status = Status::WaitingApproval;
             self.backend.activity(&entry);
             let request = self.plan_request(&entry, &steps, summary).await;
+            for (change, step) in changes.iter_mut().zip(&request.steps) {
+                if let Some(write) = &step.write {
+                    *change = Some(FileChange::of(write));
+                }
+            }
             let answer = tokio::select! {
                 a = self.backend.approve(request) => a,
                 () = &mut stop => Approval::Denied(STOPPED.into()),
@@ -969,6 +1002,7 @@ impl<B: Backend> Gateway<B> {
             step.host_id = Some(s.host.id.clone());
             step.detail = detail(s.tool, &s.plan);
             step.reason.clone_from(&entry.reason);
+            step.change = changes[i].take();
             step.decided_by = Some(decided_by.into());
             // The user may have pressed the kill switch, removed the host or
             // tightened its access while earlier steps ran.
@@ -1590,6 +1624,10 @@ pub(crate) mod tests {
         /// Agent id and tunnel.
         pub tunnels: Mutex<Vec<(String, OpenTunnel)>>,
         pub downloads: Mutex<Option<PathBuf>>,
+        pub terminals: Mutex<Vec<SharedTerminal>>,
+        pub screen: Mutex<String>,
+        pub suggested: Mutex<Option<Suggested>>,
+        pub offers: Mutex<Vec<Suggestion>>,
     }
 
     impl Backend for Arc<Mock> {
@@ -1732,6 +1770,23 @@ pub(crate) mod tests {
             let before = tunnels.len();
             tunnels.retain(|(a, t)| !(a == agent_id && t.id == id));
             tunnels.len() < before
+        }
+
+        fn terminals(&self) -> Vec<SharedTerminal> {
+            self.terminals.lock().unwrap().clone()
+        }
+
+        async fn read_terminal(&self, _: &str) -> Result<String, String> {
+            Ok(self.screen.lock().unwrap().clone())
+        }
+
+        async fn suggest(&self, suggestion: Suggestion) -> Suggested {
+            self.offers.lock().unwrap().push(suggestion);
+            let answer = self.suggested.lock().unwrap().clone();
+            match answer {
+                Some(a) => a,
+                None => std::future::pending().await,
+            }
         }
 
         fn activity(&self, entry: &Activity) {

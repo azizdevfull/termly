@@ -774,4 +774,64 @@ export const uz = {
   "You have Termly {version}.": "Sizda Termly {version}.",
   "Everything that changed, version by version.":
     "Barcha oʻzgarishlar, versiyama-versiya.",
+
+  // Terminals shared with agents
+  "Read terminal": "Terminalni oʻqish",
+  "Suggest a command": "Buyruq taklif qilish",
+  "Share terminal with AI": "Terminalni AIʼga koʻrsatish",
+  "Share with AI": "AIʼga koʻrsatish",
+  "Visible to AI": "AI koʻryapti",
+  "Stop sharing with AI agents": "AI agentlarga koʻrsatishni toʻxtatish",
+  "Share with AI: agents can read this terminal and suggest commands":
+    "AIʼga koʻrsatish: agentlar bu terminalni oʻqiydi va buyruq taklif qiladi",
+  "Turn on agent access first": "Avval agentlar ruxsatini yoqing",
+  "Could not share the terminal": "Terminalni koʻrsatib boʻlmadi",
+  "AI agents can see this terminal": "AI agentlar bu terminalni koʻra oladi",
+  "Ask your agent, for example: “look at the error in my Termly terminal”.":
+    "Agentingizga yozing, masalan: “Termly terminalimdagi xatoga qara”.",
+  Dismiss: "Kerak emas",
+  Insert: "Qoʻyish",
+  "Insert only types it. It runs when you press Enter.":
+    "Bu faqat yozib qoʻyadi. Enter bosganingizda ishlaydi.",
+  "Close the full-screen program first, then insert it.":
+    "Avval toʻliq ekranli dasturni yoping, keyin qoʻying.",
+
+  // Replay
+  "Replay AI sessions": "AI ishini qayta koʻrish",
+  "recording share html": "yozuv ulashish html",
+  "Watch again what an agent did, why, and what you approved. The pace is shortened.":
+    "Agent nima qilgani, nega qilgani va nimani tasdiqlaganingizni qayta koʻring. Vaqt qisqartirilgan.",
+  "Reading the history…": "Tarix oʻqilmoqda…",
+  Session: "Sessiya",
+  "Hide server names and IP addresses":
+    "Server nomlari va IP manzillarni yashirish",
+  "Hide output and file contents": "Natija va fayl mazmunini yashirish",
+  "Save as a web page": "Veb-sahifa qilib saqlash",
+  "Replay saved": "Yozuv saqlandi",
+  "Could not save the replay": "Yozuvni saqlab boʻlmadi",
+  "The page contains exactly what plays here. Watch it to the end before you share it: domains, paths and secrets in an unknown format are not hidden.":
+    "Sahifada aynan shu yerda koʻringan narsalar boʻladi. Ulashishdan oldin oxirigacha koʻring: domenlar, yoʻllar va notanish formatdagi maxfiy maʼlumotlar yashirilmaydi.",
+  "No answer in time": "Vaqtida javob boʻlmadi",
+  "Stopped by the kill switch": "Favqulodda oʻchirgich toʻxtatdi",
+  "You dismissed it": "Siz taklifni olmadingiz",
+  "You denied it": "Siz rad etdingiz",
+  "You took the suggestion": "Siz taklifni oldingiz",
+  "You edited and approved it": "Siz tahrirlab tasdiqladingiz",
+  "You approved it": "Siz tasdiqladingiz",
+  "Did not run": "Bajarilmadi",
+  Failed: "Xato",
+  Done: "Bajarildi",
+  "{n} steps": "{n} ta qadam",
+  "{n} step": "{n} ta qadam",
+  "{n} approved": "{n} ta tasdiqlangan",
+  "{n} denied": "{n} ta rad etilgan",
+  Play: "Ijro etish",
+  Pause: "Pauza",
+  "Next step": "Keyingi qadam",
+  "Previous step": "Oldingi qadam",
+  Position: "Oʻrin",
+  Speed: "Tezlik",
+  "Waiting for your approval…": "Tasdigʻingiz kutilmoqda…",
+  "New file": "Yangi fayl",
+  "The previous version was not recorded": "Oldingi versiya yozib olinmagan",
 };

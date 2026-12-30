@@ -11,6 +11,7 @@ import { ConnectAgentDialog } from "@/components/connect-agent-dialog";
 import { HostDialog } from "@/components/host-dialog";
 import { HostsPanel } from "@/components/hosts-panel";
 import { PortsDialog } from "@/components/ports-dialog";
+import { ReplayDialog } from "@/components/replay-dialog";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SnippetsDialog } from "@/components/snippets-dialog";
@@ -23,6 +24,7 @@ import { useEditorView, watchQuit } from "@/lib/editor";
 import { useTheme } from "@/lib/theme";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
+import { initSharedTerminals } from "@/lib/shared-terminals";
 import { handleShortcut } from "@/lib/shortcuts";
 import { startAutoUpdates } from "@/lib/updater";
 import { useAppVersion } from "@/lib/version";
@@ -76,6 +78,8 @@ export function App() {
   }, []);
 
   useEffect(() => useMcp.getState().init(), []);
+
+  useEffect(() => initSharedTerminals(), []);
 
   useEffect(() => useTunnels.getState().init(), []);
 
@@ -173,6 +177,7 @@ export function App() {
       <SettingsDialog />
       <ShortcutsDialog />
       <BackupsDialog />
+      <ReplayDialog />
       <SnippetsDialog />
       <PortsDialog />
       <SupportDialog />

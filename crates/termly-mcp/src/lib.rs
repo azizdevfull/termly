@@ -6,12 +6,14 @@
 
 pub mod backups;
 pub mod bridge;
+pub mod change;
 pub mod download;
 pub mod gateway;
 pub mod http;
 pub mod policy;
 pub mod protocol;
 pub mod redact;
+pub mod terminal;
 pub mod tools;
 pub mod undo;
 
@@ -22,6 +24,7 @@ pub use gateway::{
     PlanStep, Status, WriteDiff,
 };
 pub use policy::{RuleAction, RuleScope, UserRule};
+pub use terminal::{SharedTerminal, Suggested, Suggestion};
 pub use tools::TunnelSpec;
 pub use undo::{Undo, UndoPreview};
 

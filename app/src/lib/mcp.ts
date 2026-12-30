@@ -70,6 +70,20 @@ export interface Activity {
   redacted?: number;
   /** Set when the change can be taken back. */
   undo?: { path: string; backup: string | null } | null;
+  /** What `write_file` changed. Missing in entries of older versions. */
+  change?: FileChange | null;
+}
+
+export interface FileChange {
+  path: string;
+  /** The changed part before; null for a new file or when it is unknown. */
+  old: string | null;
+  new: string;
+  line: number;
+  /** False when the previous content is unknown. */
+  compared: boolean;
+  /** There is more than what is shown. */
+  cut: boolean;
 }
 
 export interface FileVersion {
@@ -298,6 +312,8 @@ export const TOOL_LABELS: Record<string, TextKey> = {
   undo: "Undo",
   download_file: "Download file",
   delete_backups: "Delete old copies",
+  read_terminal: "Read terminal",
+  suggest_command: "Suggest a command",
 };
 
 export const toolLabel = (t: string) =>

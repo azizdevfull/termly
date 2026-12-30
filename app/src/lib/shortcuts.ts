@@ -4,6 +4,7 @@ import { openSettings } from "@/components/settings-dialog";
 import { useSnippets } from "@/lib/snippets";
 import { useHosts } from "@/lib/hosts";
 import { useMcp } from "@/lib/mcp";
+import { toggleShare } from "@/lib/shared-terminals";
 import { useTabs } from "@/lib/tabs";
 import { FONT_SIZE, useTerminalSettings } from "@/lib/terminal-settings";
 import { type TextKey } from "@/lib/i18n";
@@ -37,6 +38,7 @@ export const ACTIONS = {
   previousPane: def("app", "Previous pane", "Mod+Shift+Left", "Mod+Shift+Up"),
   broadcast: def("app", "Broadcast to all panes", "Mod+Shift+B"),
   snippets: def("app", "Run a snippet", "Mod+Shift+S"),
+  share: def("app", "Share terminal with AI", "Mod+Shift+L"),
   nextTab: def("app", "Next tab", "Mod+Tab", "Mod+PageDown"),
   previousTab: def("app", "Previous tab", "Mod+Shift+Tab", "Mod+PageUp"),
   newHost: def("app", "New host", "Mod+Shift+N"),
@@ -275,6 +277,7 @@ const RUN: Partial<Record<ActionId, () => unknown>> = {
     if (useSnippets.getState().snippets.length) openPalette("snippets");
     else useSnippets.getState().openDialog(true);
   },
+  share: toggleShare,
   nextTab: () => cycle(1),
   previousTab: () => cycle(-1),
   newHost: () => useHosts.getState().openEditor(null),

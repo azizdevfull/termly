@@ -409,6 +409,17 @@ export const uzErrors: [en: string, uz: string][] = [
   ["pick 1 to {0} copies", "1 tadan {0} tagacha nusxa tanlang"],
   ["{0} is not a copy Termly made", "{0} Termly yaratgan nusxa emas"],
 
+  // Shared terminals
+  ["agent access is off", "agentlar ruxsati oʻchiq"],
+  ["the terminal was closed", "terminal yopilgan"],
+  ["the Termly window did not answer", "Termly oynasi javob bermadi"],
+  [
+    "the user stopped sharing this terminal",
+    "terminalni koʻrsatish toʻxtatilgan",
+  ],
+  ["replaced by a newer one", "yangiroq taklif bilan almashtirildi"],
+  ["dismissed by the user", "foydalanuvchi taklifni olmadi"],
+
   // Last: the widest patterns
   ["{0} already exists", "{0} allaqachon bor"],
 ];

@@ -61,7 +61,8 @@ in between:
 
 Tools: `list_hosts`, `system_overview`, `disk_usage`, `processes`,
 `service_status`, `read_logs`, `read_file`, `network`, `http_check`,
-`docker_ps`, `docker_logs`, `list_tunnels` (read-only), and `run_command`, `write_file`,
+`docker_ps`, `docker_logs`, `list_tunnels`, `read_terminal` (read-only),
+`suggest_command` (you run it yourself), and `run_command`, `write_file`,
 `upload_file`, `download_file`, `restart_service`, `docker_restart`, `run_plan`,
 `open_tunnel`, `close_tunnel` (change things or copy files).
 
@@ -100,6 +101,21 @@ did not exist before is deleted. The version you replace is kept as a
 **Downloads.** `download_file` copies a file of up to 25 MiB from a server into
 your Downloads folder. It always asks, shows the size and where the file goes,
 and never replaces a file. The agent cannot choose another folder.
+
+**Work together in your terminal.** Press **Share with AI** in a terminal
+(`Ctrl+Shift+L`) and your agent can read it with `read_terminal`: ask "what is
+this error?" without copying anything. With `suggest_command` it offers the next
+command as grey text at the prompt. `Tab` types it, `Esc` drops it, and it runs
+only when you press Enter. A **Visible to AI** badge stays on while a terminal is
+shared; every agent that is turned on can read it, including output from before
+you shared it (up to 1000 lines). Sharing ends when you click the badge, close
+the terminal or turn agent access off.
+
+**Replay.** The clapperboard button in the AI activity panel plays back what an
+agent did: each command, why, what you approved, file changes and output. Save
+it as one web page that works offline. Server names and IP addresses are hidden
+by default; domains, paths and secrets in an unknown format are not, so watch it
+before you share it. File changes are recorded from this version on.
 
 **Tunnels.** `open_tunnel` forwards a port on this computer to a service the
 server can reach, so an agent can use, say, a database client that runs here.

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Play, RefreshCw, Sparkles } from "lucide-react";
 import { openPalette } from "@/components/command-palette";
+import { openReplay } from "@/components/replay-dialog";
 import { openSupport } from "@/components/support-dialog";
 import { openShortcuts } from "@/components/shortcuts-dialog";
 import { openSettings } from "@/components/settings-dialog";
@@ -83,6 +84,7 @@ const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
     label: "Show activity",
     run: () => useMcp.getState().togglePanel(true),
   },
+  replay: { label: "Replay AI sessions", run: openReplay },
   palette: { label: "Open palette", run: () => openPalette("all") },
   "new-host": {
     label: "Add a host",

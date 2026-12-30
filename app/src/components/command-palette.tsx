@@ -3,6 +3,8 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
   Activity,
   Bot,
+  Clapperboard,
+  Eye,
   Cable,
   Columns2,
   FileDown,
@@ -22,6 +24,7 @@ import {
   TextCursorInput,
 } from "lucide-react";
 import { create } from "zustand";
+import { openReplay } from "@/components/replay-dialog";
 import { openSupport } from "@/components/support-dialog";
 import { openShortcuts } from "@/components/shortcuts-dialog";
 import { openSettings } from "@/components/settings-dialog";
@@ -30,6 +33,7 @@ import { Kbd } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
 import { importSshConfig } from "@/lib/import";
 import { useMcp } from "@/lib/mcp";
+import { toggleShare } from "@/lib/shared-terminals";
 import { keysOf, showCombo, type ActionId } from "@/lib/shortcuts";
 import { runSnippet, useSnippets } from "@/lib/snippets";
 import { activeTerminal, useTabs } from "@/lib/tabs";
@@ -222,6 +226,22 @@ function Palette({
         label: tr("Show AI activity"),
         keys: keys("activity"),
         run: () => useMcp.getState().togglePanel(true),
+      },
+      {
+        id: "replay",
+        group: "Actions",
+        icon: <Clapperboard />,
+        label: tr("Replay AI sessions"),
+        hint: tr("recording share html"),
+        run: openReplay,
+      },
+      {
+        id: "share",
+        group: "Actions",
+        icon: <Eye />,
+        label: tr("Share terminal with AI"),
+        keys: keys("share"),
+        run: toggleShare,
       },
       {
         id: "settings",

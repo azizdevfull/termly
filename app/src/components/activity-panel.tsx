@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import {
   Ban,
   Bot,
+  Clapperboard,
   CircleCheck,
   CircleX,
   Hourglass,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { openReplay } from "@/components/replay-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Tooltip } from "@/components/ui/misc";
@@ -183,6 +185,16 @@ export function ActivityPanel() {
           </Badge>
         )}
         <span className="ml-auto flex items-center gap-1">
+          <Tooltip content={tr("Replay AI sessions")}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={tr("Replay AI sessions")}
+              onClick={openReplay}
+            >
+              <Clapperboard />
+            </Button>
+          </Tooltip>
           {status?.running && (
             <Tooltip
               content={tr(

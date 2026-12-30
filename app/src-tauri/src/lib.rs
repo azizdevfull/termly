@@ -7,6 +7,7 @@ mod secrets;
 mod sessions;
 mod settings;
 mod telegram;
+mod terminals;
 mod tunnels;
 mod unlock;
 mod wsl;
@@ -54,6 +55,7 @@ pub fn run() {
             app.manage(app_settings);
             app.manage(sessions::Sessions::default());
             app.manage(files::Files::default());
+            app.manage(terminals::Terminals::default());
             app.manage(tunnels::Tunnels::default());
             app.manage(hosts::AppState {
                 hosts: HostStore::open(data.join("hosts.json"))?,
@@ -82,6 +84,10 @@ pub fn run() {
             sessions::session_write,
             sessions::session_resize,
             sessions::session_close,
+            terminals::terminal_share,
+            terminals::terminals_reset,
+            terminals::terminal_text,
+            terminals::terminal_suggestion_answer,
             tunnels::tunnels_list,
             tunnels::tunnel_open,
             tunnels::tunnel_close,
@@ -119,6 +125,8 @@ pub fn run() {
             mcp::backups_delete,
             mcp::mcp_approval_respond,
             mcp::mcp_activity,
+            mcp::replay_entries,
+            mcp::replay_save,
             background::set_unsaved,
             background::quit_app,
             settings::app_settings_get,

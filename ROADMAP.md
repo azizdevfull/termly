@@ -102,6 +102,8 @@ Goal: agents can change things, with guardrails.
 - [x] Undo a file change from the activity panel
 - [x] List and delete old `.termly-bak` copies on a host
 - [x] Allow a command for 1 hour or always from the approval
+- [x] `read_terminal` and `suggest_command` in a terminal the user shares
+- [x] Replay of an agent's session, saved as one web page
 - [x] `run_plan`: several steps, one approval, stops at the first failure
 - [x] Prompt-injection hardening: tool output marked as untrusted, risky follow-ups always gated
 

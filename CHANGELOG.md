@@ -8,6 +8,13 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.19.0 — 2026-12-30
+
+### New
+
+- **Work with AI in your terminal.** Press “Share with AI” in a terminal (`Ctrl+Shift+L`) and ask your agent about the error on screen. It can offer the next command as grey text: `Tab` types it, and it runs only when you press Enter. Agents see a terminal only while you share it. Reconnect your agents so they see the new tools.
+- **Replay what an agent did.** Watch a session again: commands, reasons, your approvals, file changes and output. Save it as one web page to share; server names and IP addresses are hidden unless you turn that off. File changes are recorded from this version on. [try:replay]
+
 ## 0.18.0 — 2026-12-29
 
 ### New

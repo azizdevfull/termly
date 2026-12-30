@@ -5,6 +5,13 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.19.0 — 2026-12-30
+
+### New
+
+- **Terminalda AI bilan birga ishlash.** Terminalda “AIʼga koʻrsatish”ni bosing (`Ctrl+Shift+L`) va ekrandagi xato haqida agentingizdan soʻrang. U keyingi buyruqni xira matnda taklif qila oladi: `Tab` uni yozadi, faqat Enter bosganingizda ishlaydi. Agentlar terminalni faqat siz koʻrsatib turganingizda koʻradi. Agentlar yangi vositalarni koʻrishi uchun ularni qayta ulang.
+- **Agent ishini qayta koʻrish.** Sessiyani qaytadan tomosha qiling: buyruqlar, sabablar, tasdiqlaringiz, fayl oʻzgarishlari va natijalar. Ulashish uchun bitta veb-sahifa qilib saqlang; server nomlari va IP manzillar, oʻzingiz oʻchirmasangiz, yashiriladi. Fayl oʻzgarishlari shu versiyadan boshlab yoziladi. [try:replay]
+
 ## 0.18.0 — 2026-12-29
 
 ### New

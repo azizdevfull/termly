@@ -1,5 +1,6 @@
 mod background;
 mod files;
+mod health;
 mod hosts;
 mod i18n;
 mod mcp;
@@ -88,6 +89,8 @@ pub fn run() {
             terminals::terminals_reset,
             terminals::terminal_text,
             terminals::terminal_suggestion_answer,
+            health::health_connected,
+            health::host_health,
             tunnels::tunnels_list,
             tunnels::tunnel_open,
             tunnels::tunnel_close,

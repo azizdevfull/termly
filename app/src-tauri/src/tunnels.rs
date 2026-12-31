@@ -84,7 +84,8 @@ impl Tunnels {
     }
 }
 
-async fn connect(
+/// Opens a new connection to a saved host.
+pub async fn connect(
     app: &AppHandle,
     host_id: &str,
     approval: Approval,

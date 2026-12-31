@@ -1,4 +1,4 @@
-import { Activity } from "lucide-react";
+import { Activity, HeartPulse } from "lucide-react";
 import { PortsButton } from "@/components/ports-dialog";
 import { Tooltip } from "@/components/ui/misc";
 import { useHosts } from "@/lib/hosts";
@@ -24,6 +24,16 @@ export function StatusBar({ version }: { version: string | null }) {
         {hostCount === 0 ? tr("No hosts") : tr("{n} host(s)", { n: hostCount })}
       </span>
       <span className="ml-auto" />
+      <Tooltip content={tr("Server health")} side="top">
+        <button
+          type="button"
+          onClick={() => useTabs.getState().openHealth()}
+          className="flex items-center gap-1.5 rounded px-1 hover:bg-accent hover:text-foreground"
+        >
+          <HeartPulse className="size-3" />
+          {tr("Health")}
+        </button>
+      </Tooltip>
       <PortsButton />
       <Tooltip content={tr("AI activity")} shortcut={activityKeys} side="top">
         <button

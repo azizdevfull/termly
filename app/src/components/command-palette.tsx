@@ -10,6 +10,7 @@ import {
   FileDown,
   FolderTree,
   Heart,
+  HeartPulse,
   Keyboard,
   Moon,
   Plus,
@@ -173,6 +174,14 @@ function Palette({
           if (host) useTabs.getState().openFiles(host);
           else openPalette("files");
         },
+      },
+      {
+        id: "health",
+        group: "Actions",
+        icon: <HeartPulse />,
+        label: tr("Server health"),
+        hint: tr("dashboard cpu memory disk services"),
+        run: () => useTabs.getState().openHealth(),
       },
       {
         id: "ports",

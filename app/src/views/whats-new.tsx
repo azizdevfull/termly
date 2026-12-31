@@ -73,6 +73,10 @@ const TRY_IT: Record<string, { label: TextKey; run: () => void }> = {
     label: "Open port forwarding",
     run: () => useTunnels.getState().openDialog(null),
   },
+  health: {
+    label: "Server health",
+    run: () => useTabs.getState().openHealth(),
+  },
   support: { label: "Support Termly", run: openSupport },
   settings: { label: "Open settings", run: openSettings },
   shortcuts: { label: "Customize shortcuts", run: openShortcuts },

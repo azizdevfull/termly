@@ -2,6 +2,7 @@ import {
   Columns2,
   FileText,
   FolderOpen,
+  HeartPulse,
   Home,
   Radio,
   Sparkles,
@@ -29,13 +30,15 @@ export function TabBar() {
               ? Home
               : t.kind === "whats-new"
                 ? Sparkles
-                : t.kind === "files"
-                  ? FolderOpen
-                  : t.kind === "editor"
-                    ? FileText
-                    : split
-                      ? Columns2
-                      : SquareTerminal;
+                : t.kind === "health"
+                  ? HeartPulse
+                  : t.kind === "files"
+                    ? FolderOpen
+                    : t.kind === "editor"
+                      ? FileText
+                      : split
+                        ? Columns2
+                        : SquareTerminal;
           const unsaved = dirty.has(t.id);
           const isActive = t.id === active;
           const title = tabTitle(t);
@@ -62,7 +65,8 @@ export function TabBar() {
                 className={cn(
                   "size-3.5 shrink-0",
                   t.kind === "terminal" && "text-success",
-                  t.kind === "whats-new" && "text-primary",
+                  (t.kind === "whats-new" || t.kind === "health") &&
+                    "text-primary",
                   t.kind === "files" && "text-warning",
                 )}
               />

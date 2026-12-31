@@ -834,4 +834,32 @@ export const uz = {
   "Waiting for your approval…": "Tasdigʻingiz kutilmoqda…",
   "New file": "Yangi fayl",
   "The previous version was not recorded": "Oldingi versiya yozib olinmagan",
+
+  // Server health
+  "Server health": "Serverlar holati",
+  Health: "Holat",
+  "Refresh all": "Hammasini yangilash",
+  "Refresh {name}": "{name}: yangilash",
+  "{n} need attention": "{n} tasi eʼtibor talab qiladi",
+  "Termly never connects by itself: these are the last answers until you refresh. Servers you are already connected to update every 30 seconds while this page is open.":
+    "Termly oʻzi hech qachon ulanmaydi: yangilamaguningizcha oxirgi natijalar turadi. Ulanib turgan serverlaringiz shu sahifa ochiq paytda har 30 soniyada yangilanadi.",
+  CPU: "CPU",
+  Memory: "Xotira",
+  "Fullest disk": "Eng toʻla disk",
+  Services: "Servislar",
+  Checked: "Tekshirilgan",
+  "Not checked": "Tekshirilmagan",
+  Live: "Jonli",
+  OK: "Joyida",
+  "{n} failed": "{n} ta yiqilgan",
+  "{n} CPU(s)": "{n} ta CPU",
+  "load {values}": "yuklama {values}",
+  "up {n} d": "{n} kundan beri ishlayapti",
+  "up {n} h": "{n} soatdan beri ishlayapti",
+  "just now": "hozirgina",
+  "{n} min ago": "{n} daqiqa oldin",
+  "{n} h ago": "{n} soat oldin",
+  "This server's key is not trusted yet. Open a terminal to it once and check the fingerprint.":
+    "Bu server kaliti hali tasdiqlanmagan. Unga bir marta terminal ochib, fingerprintni tekshiring.",
+  "dashboard cpu memory disk services": "dashboard cpu xotira disk servislar",
 };

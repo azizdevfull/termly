@@ -54,6 +54,7 @@ export interface EditorTab {
 export type Tab =
   | { id: "welcome"; kind: "welcome" }
   | { id: "whats-new"; kind: "whats-new" }
+  | { id: "health"; kind: "health" }
   | TerminalTab
   | FilesTab
   | EditorTab;
@@ -70,6 +71,8 @@ interface TabsState {
   openEditor: (tab: Omit<EditorTab, "id" | "kind">) => void;
   /** Opens the "What's new" tab, or switches to it. */
   openWhatsNew: () => void;
+  /** Opens the health of all hosts, or switches to it. */
+  openHealth: () => void;
   /** Adds a pane to the active tab: `host`, or the focused pane's host. */
   split: (dir: SplitDir, host?: Host) => void;
   /** Closes a tab, after asking when it has unsaved changes. */
@@ -89,6 +92,7 @@ const welcome: Tab = { id: "welcome", kind: "welcome" };
 export function tabTitle(tab: Tab): string {
   if (tab.kind === "welcome") return tr("Welcome");
   if (tab.kind === "whats-new") return tr("What's new");
+  if (tab.kind === "health") return tr("Server health");
   if (tab.kind === "files") return tr("{name} · Files", { name: tab.title });
   if (tab.kind === "editor") return tab.name;
   const first = tab.panes[0]?.title ?? "Terminal";
@@ -249,6 +253,15 @@ export const useTabs = create<TabsState>((set, get) => ({
         ? s.tabs
         : [...s.tabs, { id: "whats-new", kind: "whats-new" }],
       active: "whats-new",
+    }));
+  },
+
+  openHealth: () => {
+    set((s) => ({
+      tabs: s.tabs.some((t) => t.id === "health")
+        ? s.tabs
+        : [...s.tabs, { id: "health", kind: "health" }],
+      active: "health",
     }));
   },
 

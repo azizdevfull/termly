@@ -109,6 +109,10 @@ export const uzErrors: [en: string, uz: string][] = [
     "server port yoʻnaltirishga ruxsat bermaydi (sshd_configʼdagi AllowTcpForwarding)",
   ],
   ["the server could not connect to {0}", "server {0} manziliga ulana olmadi"],
+  [
+    "the server did not answer the health check",
+    "server holat soʻroviga javob bermadi",
+  ],
   ["the connection was lost: {0}", "ulanish uzildi: {0}"],
   [
     "the local port must be from 1 to 65535",

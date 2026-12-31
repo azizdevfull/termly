@@ -648,7 +648,7 @@ pub enum ShellEvent {
 pub struct ShellSession {
     writer: ChannelWriteHalf<client::Msg>,
     // Keeps the connection open for as long as the session lives.
-    _conn: Connection,
+    conn: Connection,
 }
 
 impl ShellSession {
@@ -687,10 +687,12 @@ impl ShellSession {
             }
             on_event(ShellEvent::Closed { exit_status });
         });
-        Ok(Self {
-            writer,
-            _conn: conn,
-        })
+        Ok(Self { writer, conn })
+    }
+
+    /// The connection the shell runs on, for a command next to it.
+    pub fn connection(&self) -> &Connection {
+        &self.conn
     }
 
     pub async fn write(&self, bytes: &[u8]) -> Result<(), String> {

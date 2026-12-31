@@ -3,6 +3,7 @@
 //! Secrets never live in these types. A [`Host`] only says *how* to
 //! authenticate; passwords and passphrases go through a [`SecretStore`].
 
+pub mod health;
 mod host;
 pub mod sftp;
 pub mod ssh;

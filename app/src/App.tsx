@@ -32,6 +32,7 @@ import { useTunnels } from "@/lib/tunnels";
 import { useTabs } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 import { FilesView } from "@/views/files-view";
+import { HealthView } from "@/views/health-view";
 import { TabView } from "@/views/tab-view";
 import { Welcome } from "@/views/welcome";
 import { WhatsNew } from "@/views/whats-new";
@@ -137,6 +138,8 @@ export function App() {
                       <Welcome />
                     ) : t.kind === "whats-new" ? (
                       <WhatsNew version={version} />
+                    ) : t.kind === "health" ? (
+                      <HealthView visible={t.id === active} />
                     ) : t.kind === "files" ? (
                       <FilesView tab={t} />
                     ) : t.kind === "editor" ? (

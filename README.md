@@ -168,6 +168,21 @@ computer can. If the SSH connection drops, the port stays open and Termly
 reconnects when a program uses it. Remote forwarding (`ssh -R`) is not
 supported yet.
 
+## Server health
+
+**Health** in the status bar shows CPU, memory, the fullest disk and failed
+systemd services of all hosts on one page. It is made not to weigh on servers:
+
+- Termly never connects by itself. The page shows the last answers and when they
+  were read, until you refresh one host or all of them (three at a time).
+- Hosts you are already connected to, by a terminal or an agent, update every 30
+  seconds over that same connection, only while the page is in front.
+- One check is one short command that reads `/proc`, `df` for local disks and, at
+  most every 5 minutes while live, `systemctl --failed`. Nothing is installed or
+  written on the server, and a check that fails is not repeated until you ask.
+
+CPU, memory and services need Linux; other systems show their disks.
+
 ## Files (SFTP)
 
 **Browse files** on a host (its row in the host list, or `Ctrl+K`) opens a

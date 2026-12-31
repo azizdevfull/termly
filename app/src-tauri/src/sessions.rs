@@ -12,7 +12,12 @@ use termly_core::ssh::{self, ShellEvent, ShellSession, TestOutcome};
 use crate::hosts::{AppState, connect_request};
 
 #[derive(Default)]
-pub struct Sessions(Mutex<HashMap<String, Arc<ShellSession>>>);
+pub struct Sessions(Mutex<HashMap<String, Open>>);
+
+struct Open {
+    host_id: String,
+    shell: Arc<ShellSession>,
+}
 
 impl Sessions {
     fn get(&self, id: &str) -> Result<Arc<ShellSession>, String> {
@@ -20,12 +25,24 @@ impl Sessions {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(id)
-            .cloned()
+            .map(|o| o.shell.clone())
             .ok_or_else(|| "session is closed".to_owned())
     }
 
     fn remove(&self, id: &str) -> Option<Arc<ShellSession>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(id)
+        let open = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        open.map(|o| o.shell)
+    }
+
+    /// Open terminals with a live connection, with their hosts.
+    pub fn live(&self) -> Vec<(String, Arc<ShellSession>)> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .filter(|o| !o.shell.connection().is_closed())
+            .map(|o| (o.host_id.clone(), o.shell.clone()))
+            .collect()
     }
 }
 
@@ -98,11 +115,13 @@ pub async fn session_open(
     .await
     .map_err(fail)?;
 
-    sessions
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(session_id.clone(), Arc::new(shell));
+    sessions.0.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        session_id.clone(),
+        Open {
+            host_id: host.id,
+            shell: Arc::new(shell),
+        },
+    );
     Ok(Opened {
         session_id,
         auth_method,

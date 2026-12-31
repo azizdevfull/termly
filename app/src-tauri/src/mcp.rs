@@ -138,6 +138,16 @@ impl AppBackend {
         Ok(conn)
     }
 
+    /// Open connections by host. Looking does not count as using them, so
+    /// they still close when agents stop working.
+    fn live(&self) -> Vec<(String, Arc<Connection>)> {
+        lock(&self.pool)
+            .iter()
+            .filter(|(_, (conn, _))| !conn.is_closed())
+            .map(|(id, (conn, _))| (id.clone(), conn.clone()))
+            .collect()
+    }
+
     /// Drops connections nobody used for a while.
     fn prune(&self) {
         lock(&self.pool)
@@ -446,6 +456,11 @@ impl McpState {
             error: Mutex::default(),
             notice: Mutex::default(),
         })
+    }
+
+    /// Connections agents have open now, with their hosts.
+    pub fn live_connections(&self) -> Vec<(String, Arc<Connection>)> {
+        self.gateway.backend().live()
     }
 
     fn save(&self, config: &McpConfig) -> Result<(), String> {

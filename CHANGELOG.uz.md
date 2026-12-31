@@ -5,6 +5,12 @@ version headings, the `### New`, `### Improved` and `### Fixed` headings and the
 `[try:<action>]` endings as they are there. A version missing here is shown in
 English.
 
+## 0.20.0 — 2026-12-31
+
+### New
+
+- **Serverlar holati.** Barcha hostlarning CPU, xotira, eng toʻla diski va yiqilgan servislari bitta sahifada: pastki paneldagi “Holat”ni bosing. Serverga yuk tushirmaydigan qilib yasalgan: Termly oʻzi hech qachon ulanmaydi, yangilamaguningizcha oxirgi natijalar turadi. Ulanib turgan hostlaringiz sahifa ochiq paytda har 30 soniyada yangilanadi. CPU, xotira va servislar uchun Linux server kerak. [try:health]
+
 ## 0.19.0 — 2026-12-30
 
 ### New

@@ -5527,7 +5527,7 @@ dependencies = [
 
 [[package]]
 name = "termly-app"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "keyring",
  "reqwest",
@@ -5553,7 +5553,7 @@ dependencies = [
 
 [[package]]
 name = "termly-core"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "data-encoding",
  "hmac",
@@ -5570,7 +5570,7 @@ dependencies = [
 
 [[package]]
 name = "termly-mcp"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "axum",
  "data-encoding",

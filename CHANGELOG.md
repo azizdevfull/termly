@@ -8,6 +8,12 @@ Format: `## <version> — <YYYY-MM-DD>`, then `### New`, `### Improved` or
 (`Ctrl+Shift+D`). A trailing `[try:<action>]` adds a "Try it" button in the app
 (see `app/src/views/whats-new.tsx`); it is removed from the release notes.
 
+## 0.20.0 — 2026-12-31
+
+### New
+
+- **Server health.** CPU, memory, the fullest disk and failed services of all your hosts on one page: click Health in the status bar. Made to be light on servers: Termly never connects by itself, so you see the last answers until you refresh. Hosts you are already connected to update every 30 seconds while the page is open. CPU, memory and services need a Linux server. [try:health]
+
 ## 0.19.0 — 2026-12-30
 
 ### New

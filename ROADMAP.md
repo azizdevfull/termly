@@ -130,7 +130,6 @@ Goal: Termly is also a daily-driver SSH client for humans.
 
 - [x] Health of all hosts on one page: CPU, memory, disks, failed services (never connects by itself)
 - [ ] Metrics graphs per host
-- [ ] Docker and systemd panels in UI
 - [ ] Provider APIs: Hetzner, DigitalOcean, Vultr — import servers, reboot, snapshot
 - [ ] Rollback: offer provider snapshot before risky agent actions
 
